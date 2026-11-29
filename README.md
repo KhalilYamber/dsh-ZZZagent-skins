@@ -78,13 +78,18 @@ SNAPSHOT-一轮一纸-20261123.md  一次失败实验的定位全过程与结论
 
 ## 怎么装
 
-已经装在 `desktop` profile 里了。原理是两处改动：
+```sh
+dsh plugin --profile web add github:KhalilYamber/dsh-ZZZagent-skins#v0.3.3
+```
 
-1. `~/.dsh/profiles/desktop/package.json` 的 `dependencies` 加
-   `"dsh-remielle-dan": "link:D:/GitHub_place/plugins/dsh-ZZZagent-skins"`
+装完 **重启 DSH**（插件在启动时装载，与皮肤不同）。插画壁纸随包一起装好，不需要另外下载：
+没有设置过自定义壁纸时，背景就是仓库里那张默认图。
+
+**本机开发**用链接安装，改代码即时生效（仍需重启）：
+
+1. `~/.dsh/profiles/<profile>/package.json` 的 `dependencies` 加
+   `"dsh-remielle-dan": "link:<本仓库路径>"`
 2. 同一文件的 `dsh.profile.bundles` 加 `"dsh-remielle-dan"`
-
-改完必须 **重启 DSH**（插件在启动时装载，与皮肤不同）。
 
 ## 怎么卸
 

@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
     // 靠它收到 storage 事件，再去问一次宿主「现在是谁」。值本身不作判断依据。
     const WALLPAPER_KEY = 'remielle-dan:wallpaper';
     // 改动这个标记，就能在 .client-report.log 里认出「页面跑的是哪一版」。
-    const BUILD_TAG = '0.3.2';
+    const BUILD_TAG = '0.3.3';
 
     // 背景层：遮罩在上、图在下（CSS 多重背景，写在前的在上层）。
     //

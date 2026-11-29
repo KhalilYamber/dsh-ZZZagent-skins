@@ -1,10 +1,17 @@
 {
   "name": "dsh-remielle-dan",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Remielle Dan — 自建 DSH Web 主题插件（不依赖皮肤中心）",
   "type": "module",
   "license": "BSD-3-Clause",
   "main": "./host.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KhalilYamber/dsh-ZZZagent-skins.git"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
   "exports": {
     ".": "./host.js",
     "./client": "./client.js",
