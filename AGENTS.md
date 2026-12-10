@@ -26,6 +26,8 @@ styles/theme.css        ★ 运行时样式，**生成产物**（勿手改）。
 scripts/build-theme-css.mjs   生成 theme.css 的脚本（改完源文件跑它）
 scripts/smoke-host-wallpaper.mjs    冒烟：宿主半边（假 webServer + 真 HTTP，32 项）
 scripts/smoke-client-wallpaper.mjs  冒烟：浏览器半边（假 DOM + 假 React，21 项）
+scripts/check-contrast.mjs          配色护栏：结构 + 10 组对比度（发布前必跑）
+scripts/test-contrast-guard.mjs     自测：护栏本身的注入不变式 + 源产物一致性（发布前跑）
 zzz-remielle-dan/       源文件与素材（不是可安装皮肤）
   skin.css               token 源（生成 theme.css 用）
   patches.css            DOM 质感源
@@ -154,7 +156,12 @@ README / AGENTS / ARCHITECTURE / CHANGELOG
    `node scripts/smoke-client-wallpaper.mjs`（21 项）。前者起假 `webServer` + 真 HTTP，
    落盘指向临时 `DSH_HOME`，不碰真实数据；后者用假 DOM + 假 React，覆盖
    「关掉主题再开，壁纸仍在」与「分区样式表常驻、主题样式表被摘」。
-   只证明逻辑没断，不证明好看。
+   只证明逻辑没断，不证明好看。另有一条 `node scripts/check-contrast.mjs`：
+   结构（不许有中性静态声明、10 条解耦别名必须在）+ 10 组前景/背景对比度，
+   失败返回非 0；发布工作流在 `npm pack` 前跑它。它自己还有一条自测
+   `node scripts/test-contrast-guard.mjs`：未改动必须通过，在**任意**规则块里
+   注入中性静态声明都必须被拒。护栏看不见的坏比没有护栏更危险，这条自测防的就是
+   「护栏悄悄失效」。
 1. **静态**：`package.json` 可解析；`host.js` / `client.js` 过 `node --check`（复制成 `.mjs`）；
    `styles/theme.css` 花括号配平；`host.js` 依赖的文件都在。
 2. **装载**：只改样式（`zzz-remielle-dan/*.css` → 重新生成 `styles/theme.css`）时，
@@ -185,6 +192,11 @@ README / AGENTS / ARCHITECTURE / CHANGELOG
 - 不要让「关闭主题」只摘一部分：四件同进同退，理由见 `ARCHITECTURE.md` 第十节。
   也不要给开关加第二种「关法」（隐藏、`pointer-events: none`、把整页透明度调低）——
   两种关法一定会走出两种外观，以后没人说得清用户看到的是哪一种。
+- **不要重映射中性静态色阶**（`--dsw-static-neutral-*` / `--dsw-static-neutral-bluish-*`）。
+  它表达绝对明暗（00 最亮 ↔ 1000 最暗）、两套外观下取值相同，而 DSH 的别名层直接引用它；
+  改了它，一批主题没有显式覆盖的别名会跟着翻面。主题的颜色一律写别名层（`--dsw-alias-*`），
+  改完跑 `node scripts/check-contrast.mjs`。0.3.4 修的那类「Tooltip / Toast 黑字深底、
+  卡片浅底浅字」就是反接它造成的，理由见 `ARCHITECTURE.md` 第五节之二。
 
 ## 编辑本文件
 
