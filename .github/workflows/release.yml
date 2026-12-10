@@ -35,6 +35,12 @@ jobs:
           fi
           echo "版本 $PKG"
 
+      - name: 配色护栏自测（护栏本身的注入不变式）
+        run: node scripts/test-contrast-guard.mjs
+
+      - name: 配色护栏（静态色阶 + 对比度）
+        run: node scripts/check-contrast.mjs
+
       - name: 打包自检（只列清单，不发布）
         run: |
           npm pack --dry-run
