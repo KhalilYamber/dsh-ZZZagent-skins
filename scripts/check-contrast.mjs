@@ -10,10 +10,14 @@
 
    两道闸：
    1. 结构：theme.css 里不许出现中性静态色声明（--dsw-static-neutral-* /
-      --dsw-static-neutral-bluish-*），且必须存在 10 条解耦用的别名覆盖。
-   2. 对比度：点名的 10 组前景 / 背景对，按 WCAG 2.1 的比值算，达不到阈值即失败。
+      --dsw-static-neutral-bluish-*），必须存在 10 条解耦用的别名覆盖，
+      并且亮底四档 shared surface（main / side / input / overlay）都在。
+   2. 对比度：点名的前景 / 背景对，按 WCAG 2.1 的比值算，达不到阈值即失败。
+      2026-12-12 起另有一组「亮底」回归：把背景叠在纯白壁纸上，
+      检查主区 / 右栏 / 聊天板 / 浮层 / 输入卡的字是否仍有 4.5:1。
+      纯白是最坏情况，当前亮色壁纸与默认壁纸的亮部都在这条线以内。
 
-   为什么需要兜底表：这 10 组里有几对的两个 token 主题并没有定义（Tooltip 的字色、
+   为什么需要兜底表：这些对里有几对的两个 token 主题并没有定义（Tooltip 的字色、
    悬浮卡整组、选中描边），它们由 DSH 的暗色默认值提供。兜底表就是那几条默认值，
    取自 DSH 0.2.2-rc.5 的 design-platform.css（body[data-ds-dark-theme] 块）与
    dsh-client-ui-theme 的 onboarding 段。**升级 DSH 后要复核这张表**：
@@ -35,6 +39,11 @@ const ATTR = 'html[data-remielle-dan]';
    浅字压在更亮的底上对比更低，所以用它做保守估计；深字则偏宽松，
    但这几组深字对上的都是浅色状态色，结论不受影响。 */
 const BASE = '#26324a';
+
+/* 亮底回归的底色：纯白。主题允许壁纸从 shared surface 的 14%–22% 里透出来，
+   所以“最坏情况”是壁纸正好是一块纯白。低于这条线，当前亮色壁纸 /
+   默认壁纸的亮部就会重现“白字压白图”。 */
+const LIGHT_BASE = '#ffffff';
 
 /* ---- DSH 0.2.2-rc.5 暗色默认值（兜底表，升级 DSH 时复核） ----------------
    静态色：design-platform.css 的 body[data-ds-dark-theme] 块，两套外观取值相同。
@@ -80,9 +89,31 @@ const REQUIRED_ALIASES = [
   '--dsw-alias-onboarding-checkbox-border',
 ];
 
+/* 2026-12-12 起的四档共享可读底。缺一档，对应的页面/停靠/浮层会退回透明或
+   浅底，亮壁纸下直接不可读；下面的亮底组也会因为找不到变量而失败。 */
+const REQUIRED_SURFACES = [
+  '--remielle-surface-main',
+  '--remielle-surface-side',
+  '--remielle-surface-input',
+  '--remielle-surface-overlay',
+];
+
+/* 2026-12-14 起四档 alpha 由设置页滑块覆盖。每条 surface 必须把 alpha 拆成
+   独立的 --remielle-surface-*-alpha，并把默认值放在 var() 的第二个参数里；
+   这四个 alpha 变量**不能**出现在 token 块：token 块会同时写到 html 与 body，
+   body 上的声明会盖掉运行时写在 html 内联样式上的覆盖，菜单/弹窗就只剩默认值。 */
+const SURFACE_ALPHAS = [
+  { surface: '--remielle-surface-main', alpha: '--remielle-surface-main-alpha', fallback: '0.86' },
+  { surface: '--remielle-surface-side', alpha: '--remielle-surface-side-alpha', fallback: '0.78' },
+  { surface: '--remielle-surface-input', alpha: '--remielle-surface-input-alpha', fallback: '0.90' },
+  { surface: '--remielle-surface-overlay', alpha: '--remielle-surface-overlay-alpha', fallback: '0.94' },
+];
+
 /* 对比度底线。min 是 WCAG 2.1 的比值；非文字（描边）按可见性给 1.5。
    阈值取得比实际值低一截，是为了给「作者后续微调」留空间：
-   只要一眼还能读，就不该被这条护栏拦住发版。 */
+   只要一眼还能读，就不该被这条护栏拦住发版。
+   fg / bg 默认拼成 --dsw-alias-<名字>；需要直接点名变量时用 fgVar / bgVar。
+   base 省略时叠在 BASE 上；亮底回归组显式给 LIGHT_BASE。 */
 const PAIRS = [
   { fg: 'tooltip-label', bg: 'tooltip-bg', min: 4.5, scene: '所有 Tooltip' },
   { fg: 'toast-label', bg: 'toast-bg', min: 4.5, scene: 'Toast' },
@@ -94,6 +125,27 @@ const PAIRS = [
   { fg: 'label-on-color', bg: 'state-warn-primary', min: 4.5, scene: '警告色块上的字' },
   { fg: 'label-document-preview', bg: 'bg-document-preview', min: 4.5, scene: '文档预览' },
   { fg: 'border-selected', bg: 'bg-layer-2', min: 1.5, scene: '选中描边（非文字）' },
+
+  /* ── 亮底回归：叠在纯白壁纸上（2026-12-12）──────────────────────────────
+     主区共享页面容器 86%、右栏 / 聊天板 78%、输入卡 90%、浮层 94%。
+     阈值取 4.5，与“代表性正文、说明和快捷键”的目标一致；弱色 token 已按
+     side 档提亮（tertiary #AEBECD、caption #A3B3C4）。 */
+  { fgVar: '--dsw-alias-label-primary', bgVar: '--dsw-alias-bg-base', base: LIGHT_BASE, min: 4.5, scene: '主区正文（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-secondary', bgVar: '--dsw-alias-bg-base', base: LIGHT_BASE, min: 4.5, scene: '主区说明字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-tertiary', bgVar: '--dsw-alias-bg-base', base: LIGHT_BASE, min: 4.5, scene: '主区次级字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-caption', bgVar: '--dsw-alias-bg-base', base: LIGHT_BASE, min: 4.5, scene: '主区快捷键 / 占位（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-primary', bgVar: '--remielle-surface-side', base: LIGHT_BASE, min: 4.5, scene: '右栏 / 聊天板正文（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-secondary', bgVar: '--remielle-surface-side', base: LIGHT_BASE, min: 4.5, scene: '右栏 / 聊天板说明字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-tertiary', bgVar: '--remielle-surface-side', base: LIGHT_BASE, min: 4.5, scene: '右栏 / 聊天板次级字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-caption', bgVar: '--remielle-surface-side', base: LIGHT_BASE, min: 4.5, scene: '右栏 / 聊天板快捷键（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-primary', bgVar: '--remielle-surface-overlay', base: LIGHT_BASE, min: 4.5, scene: '设置 / 菜单 / 抽屉正文（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-tertiary', bgVar: '--remielle-surface-overlay', base: LIGHT_BASE, min: 4.5, scene: '设置 / 菜单 / 抽屉次级字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-caption', bgVar: '--remielle-surface-overlay', base: LIGHT_BASE, min: 4.5, scene: '设置快捷键 / 占位（亮壁纸）' },
+  { fgVar: '--remielle-input-color', bgVar: '--dsw-specific-input-major', base: LIGHT_BASE, min: 4.5, scene: '输入区红字（亮壁纸）' },
+  { fgVar: '--dsw-alias-label-caption', bgVar: '--dsw-specific-input-major', base: LIGHT_BASE, min: 4.5, scene: '输入区占位字（亮壁纸）' },
+  /* 开关选中态与“浅底深字”是 AGENTS 第 7 条点名的成对关系；面板变深后一起钉住。 */
+  { fgVar: '--dsw-alias-label-primary-foreground', bgVar: '--dsw-alias-button-primary-fill', base: LIGHT_BASE, min: 4.5, scene: '主按钮 / 开关上的深色字' },
+  { fgVar: '--dsw-alias-label-primary-foreground', bgVar: '--dsw-alias-button-contrast-fill', base: LIGHT_BASE, min: 4.5, scene: '浅色对比填充上的深色字' },
 ];
 
 /* ── 文本工具 ─────────────────────────────────────────────────────────────── */
@@ -316,39 +368,75 @@ if (missing.length) {
   fail(`缺少 ${missing.length} 条必需的别名覆盖：${missing.join(', ')}`);
 }
 
-console.log(`结构：中性静态声明 ${neutralDeclarations.length} 条（要求 0）；必需别名缺 ${missing.length} 条（要求 0）`);
+const missingSurfaces = REQUIRED_SURFACES.filter((name) => !themeTokens.has(name));
+if (missingSurfaces.length) {
+  fail(`缺少 ${missingSurfaces.length} 条共享可读底：${missingSurfaces.join(', ')}`);
+}
+
+const badAlphaSurfaces = [];
+const declaredAlphaVars = [];
+for (const spec of SURFACE_ALPHAS) {
+  const value = themeTokens.get(spec.surface);
+  if (value !== undefined) {
+    const normalized = value.replace(/\s+/g, '');
+    if (!normalized.includes(`var(${spec.alpha},${spec.fallback})`)) {
+      badAlphaSurfaces.push(`${spec.surface} 应为 var(${spec.alpha}, ${spec.fallback})，实际 ${value}`);
+    }
+  }
+  if (themeTokens.has(spec.alpha)) declaredAlphaVars.push(spec.alpha);
+}
+if (badAlphaSurfaces.length) {
+  fail(
+    `四档共享可读底的 alpha 回退不成立（${badAlphaSurfaces.length} 条）：\n    ${badAlphaSurfaces.join('\n    ')}`,
+  );
+}
+if (declaredAlphaVars.length) {
+  fail(
+    `token 块里声明了运行时覆盖变量：${declaredAlphaVars.join(', ')}\n` +
+      `    它们必须只出现在 var() 的回退里；声明进 token 块后，body 那份会盖掉 ` +
+      `写在 html 内联样式上的覆盖，菜单与弹窗就读不到滑块值。`,
+  );
+}
+
+console.log(
+  `结构：中性静态声明 ${neutralDeclarations.length} 条（要求 0）；必需别名缺 ${missing.length} 条（要求 0）；` +
+    `共享可读底缺 ${missingSurfaces.length} 条（要求 0）；` +
+    `可调 alpha 回退坏 ${badAlphaSurfaces.length} 条（要求 0）、误声明 ${declaredAlphaVars.length} 条（要求 0）`,
+);
 console.log('');
 
 /* 2. 对比度 */
 const resolver = makeResolver([...Object.entries(DSH_DEFAULTS), ...themeTokens]);
-const baseColor = parseColor(BASE);
 
 const rows = [];
 for (const pair of PAIRS) {
-  const fgName = `--dsw-alias-${pair.fg}`;
-  const bgName = `--dsw-alias-${pair.bg}`;
+  const fgName = pair.fgVar ?? `--dsw-alias-${pair.fg}`;
+  const bgName = pair.bgVar ?? `--dsw-alias-${pair.bg}`;
+  const baseName = pair.base ?? BASE;
   try {
     const fg = parseColor(resolver.resolve(fgName));
     const bg = parseColor(resolver.resolve(bgName));
+    const baseColor = parseColor(baseName);
     if (!fg) throw new Error(`${fgName} 解析不出颜色：${resolver.resolve(fgName)}（可能是 color-mix 或新语法）`);
     if (!bg) throw new Error(`${bgName} 解析不出颜色：${resolver.resolve(bgName)}（可能是 color-mix 或新语法）`);
+    if (!baseColor) throw new Error(`底色 ${baseName} 解析不出颜色`);
     const bgEff = over(bg, baseColor);
     const fgEff = over(fg, bgEff);
     const value = ratio(fgEff, bgEff);
     const pass = value >= pair.min;
     rows.push({
       scene: pair.scene,
-      tokens: `${pair.fg} / ${pair.bg}`,
-      colors: `${rgbText(fgEff)} on ${rgbText(bgEff)}`,
+      tokens: `${fgName.replace(/^--/, '')} / ${bgName.replace(/^--/, '')}`,
+      colors: `${rgbText(fgEff)} on ${rgbText(bgEff)}（底 ${baseName}）`,
       value,
       min: pair.min,
       pass,
     });
-    if (!pass) fail(`${pair.scene}：${pair.fg} / ${pair.bg} = ${value.toFixed(2)}:1，低于 ${pair.min}:1`);
+    if (!pass) fail(`${pair.scene}：${fgName} / ${bgName} = ${value.toFixed(2)}:1，低于 ${pair.min}:1`);
   } catch (error) {
     rows.push({
       scene: pair.scene,
-      tokens: `${pair.fg} / ${pair.bg}`,
+      tokens: `${fgName.replace(/^--/, '')} / ${bgName.replace(/^--/, '')}`,
       colors: `—（${error.message}）`,
       value: null,
       min: pair.min,

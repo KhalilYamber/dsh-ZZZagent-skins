@@ -4,6 +4,95 @@
 已发布过 `0.1.6`，此后按语义化版本递进：改视觉/修 bug 走 `0.1.x`，
 新增能力走 `0.2.x`，破坏性变更走 `0.x.0` 并在此说明。
 
+## [未发布] — 2026-12-14
+
+本轮先修「壁纸看得见」与「字读得清」被同一个透明 token 绑死的问题；
+把四档共享可读底做成设置页可调的「底色不透明度」；并让消息板内的用户气泡跟随
+「右栏与聊天消息板」滑块。
+
+### 根因
+
+0.1.5 把 `--dsw-alias-bg-base` 设成 `transparent`，于是所有没有自绘底色的主区页面、
+右栏停靠 / 开始页、设置 / 菜单 / 抽屉都直接坐在壁纸上。亮壁纸下浅字读不清；
+插件管理与右栏是最先暴露的两处。
+
+### 做了什么
+
+- `skin.css` 新增四档共享可读底：main 86% / side 78% / input 90% / overlay 94%，
+  色相统一为 `rgb(8, 15, 28)`。`--dsw-alias-bg-base` 回到 main 档。
+- `patches.css` 把职责拆开：窗口外壳、中栏、会话根 / 欢迎页留白显式透明；
+  `[data-global-panel]` 接住主区共享页面容器；右栏通过 `[data-sidebar-right-panel]`
+  重设 `--dsw-alias-bg-base`，dockkit 的停靠面与空态自动读 side 档；
+  设置 / 模态 / 账号全屏 / 侧栏抽屉 / 右栏浮窗接到 overlay 档；
+  菜单走 `--dsw-menu-surface-fill` / `--dsw-specific-menu`。
+- 聊天板由 30% 提到 side 78%，输入卡由 input-major 90% 接住红字与占位字；
+  会话标题栏与欢迎标题用 78% 的局部底色，用户气泡与过程组使用更深的蓝黑。
+- 自动化任务与任务看板由各自的页面根容器绘制共享底色，壁纸轮廓仍可透出。
+- 弱色文字提亮：`label-tertiary` `#8997A7` → `#AEBECD`，
+  `label-caption` `#8997A7` → `#A3B3C4`；亮壁纸下仍保住三级层次。
+- `scripts/check-contrast.mjs` 增加亮底回归：把内容底叠在 `#ffffff` 上，
+  检查主区 / 右栏 / 聊天板 / 浮层 / 输入卡的 4.5:1；对比度组从 10 组扩到 25 组。
+  `scripts/test-contrast-guard.mjs` 增加四个负例（主区过透、弱色回退、输入卡过透、
+  删掉 side 底）。
+- 文档同步：README / AGENTS / ARCHITECTURE 增加壁纸与可读底的分工表与验收项。
+
+### 底色不透明度（2026-12-14）
+
+- 设置页「壁纸」下面新增「底色不透明度」卡：主内容区 / 右栏与聊天消息板 / 输入卡 /
+  菜单与弹窗四行原生范围滑块，0–100%、步进 1%，默认 86 / 78 / 90 / 94%，
+  行尾即时显示百分比。键盘、触控与焦点环走浏览器原生控件；主题关闭时卡片不渲染，
+  再开启时按已保存值复原。
+- `skin.css` 把四档 alpha 拆成 `--remielle-surface-*-alpha`，默认值只放在 `var()` 回退里；
+  `client.js` 的运行时在启动、拖动和重开主题时把覆盖写到 `<html>` 内联样式，
+  关主题与卸载时逐条摘掉。四组分别存 `remielle-dan:surface-main|side|input|overlay`，
+  `storage` 事件按组同步；缺失 / 小数 / 越界 / 非数字按组回退，0 与 100 合法；
+  「恢复默认」一次还原四项并删除四个存储键。
+- 设置卡的四行滑块显示原壁纸和当前底色的并排预览。主内容区与浮层的行说明标出适用页面。
+  原来的「消息板底」只读行改由「右栏与聊天消息板」滑块显示。
+- `patches.css` 固定 DSH 时间线主按钮 `.dsh-timeline .timeline-primary` 的前景色为
+  `--dsw-alias-label-primary-inverted`：该按钮原本用 `--dsw-alias-bg-base` 作字色，
+  主内容区拖到 0% 时文字会一起透明。
+- `check-contrast.mjs` 增加结构检查：四档 surface 必须保留 alpha 回退，四个 alpha
+  变量不许声明进 token 块（否则 body 会盖掉覆盖）。`test-contrast-guard.mjs` 增加
+  两个对应负例；`smoke-client-wallpaper.mjs` 从 21 项扩到 74 项，覆盖四组独立、
+  0/100、设置分区重渲染、按组存储、坏值独立回退、存储不可用、恢复默认、
+  第二根滑块随动说明、主题开关两个方向与卸载清理。
+- 文档同步：README / AGENTS / ARCHITECTURE 增加滑块入口、默认值、存储键、
+  token 约束与桌面验收项。
+
+### 用户气泡跟随消息板（2026-12-14）
+
+- `patches.css` 在消息板规则 `[data-chat-flow]:not([data-step-process-content])` 上派生
+  `--remielle-bubble-alpha`（唯一派生位置）：`calc(0.1364 / max(0.1364, 1 - var(--remielle-surface-side-alpha, 0.78)))`，
+  等价于合成不透明度 `min(1, B + 0.1364)`。消息板 0 / 50 / 78 / 90 / 100% 对应气泡自身
+  13.64 / 27.28 / 62 / 100 / 100%、叠加 13.64 / 63.64 / 91.64 / 100 / 100%；
+  板内普通用户气泡与待发送回显继承该值，气泡形状与描边沿用现有 CSS。
+- `[data-step-process]` 固定 62% 底色，不随消息板滑块变化；板外待发送队列
+  （`QueueDock.tsx:350` 生成的 `data-submission-echo`）没有板祖先，沿用 `html` 上的 62% 回退。
+- `client.js` 在「右栏与聊天消息板」行下方新增说明「用户气泡随聊天消息板调节」；
+  移除固定「用户气泡透明度」只读行、`liveBubblePct` 与只服务于它的 `readVar`，
+  「当前值」卡只保留输入文字颜色。沿用现有 `remielle-dan:surface-side` 保存滑块值，无新存储键。
+- `styles/theme.css` 重新生成；`smoke-client-wallpaper.mjs` 更新设置说明断言并新增
+  第二根滑块随动说明断言（73 → 74 项）；README / AGENTS / ARCHITECTURE 同步。
+
+### 验证
+
+- `node scripts/build-theme-css.mjs`：`styles/theme.css` 重新生成。
+- `node scripts/check-contrast.mjs`：25 组全过（含 15 组纯白亮底回归）+ 结构检查。
+- `node scripts/test-contrast-guard.mjs`：基线 + 52 处注入 + 9 类回归 + 源产物一致，全过。
+- `node scripts/smoke-client-wallpaper.mjs`：74 项全过。
+- `node scripts/smoke-host-wallpaper.mjs`：32 项全过（本轮未改宿主半边，复跑确认）。
+- 真实 Chromium（Chrome 158 无头，加载生成 `styles/theme.css` 与真实 `client.js`）：
+  五档消息板下普通气泡、板内回显（含无内层气泡回显）、板外队列与过程组的
+  `getComputedStyle().backgroundColor` 与叠加结果符合规格表；设置分区渲染四根原生
+  range 与第二行「用户气泡随聊天消息板调节」、无旧「用户气泡透明度」只读行；
+  持久化 side=50 后用同一 profile 重新打开，`client.js` 从 `remielle-dan:surface-side`
+  恢复 0.5，气泡自身 27.28% / 叠加 63.64%。Blink 把 rgba alpha 量化到 8 位（1/255），
+  核对容差按此计算。
+- `git diff --check`：无空白错误。
+- **未做**：真实 DSH 桌面端实拖四行滑块、跨窗口同时调节、Windows / 右栏 / 浮窗 /
+  设置 / 菜单实机观感，以及亮壁纸、默认壁纸与纯白底三种场景，仍需人眼验收。
+
 ## [0.3.4] — 2026-12-10
 
 修一处根因级的配色事故：主题把 DSH 的**静态中性色阶**整体反接，凡是从它取色的别名

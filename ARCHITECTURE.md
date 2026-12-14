@@ -149,8 +149,11 @@ DSH 的 token 分两层，分工不可换：
    必须在主题里显式给值。0.3.4 补的 10 条就是这批，逐条用途写在 `skin.css` 的
    「静态色阶解耦」段。
 3. `scripts/check-contrast.mjs` 是这道规则的守卫：出现中性静态声明、缺那 10 条别名、
-   或 10 组对比度跌破阈值，都返回非 0；发布工作流在 `npm pack` 前跑它。
-   脚本顶部的兜底表是 DSH 0.2.2-rc.5 的暗色默认值，**升级 DSH 时要复核**。
+   缺共享可读底、或任一前景/背景对跌破阈值，都返回非 0；发布工作流在 `npm pack` 前跑它。
+   0.3.5 起它另有一组「亮底」回归：把背景叠在纯白壁纸上，检查主区 / 右栏 / 聊天板 /
+   浮层 / 输入卡的字仍有 4.5:1；同时检查四档 surface 都保留可被滑块覆盖的 alpha 回退，
+   并禁止把这四个 alpha 变量声明进 token 块。脚本顶部的兜底表是 DSH 0.2.2-rc.5 的暗色默认值，
+   **升级 DSH 时要复核**。
 
 ### 浅色外观的边界
 
@@ -236,12 +239,17 @@ JSON 树颜色（显式两套色值）仍是既有残留，与本次无关。
 [data-conversation-region="chat"] { background-color: transparent; }
 
 html[data-remielle-dan] [data-chat-flow]:not([data-step-process-content]) {
-  background-color: rgba(11, 18, 30, 0.30);
+  background-color: var(--remielle-surface-side); /* 78% 深蓝灰，亮壁纸上的可读底 */
+  --remielle-bubble-alpha: calc(0.1364 / max(0.1364, 1 - var(--remielle-surface-side-alpha, 0.78)));
   border: 1px solid rgba(103, 220, 231, 0.12);
   border-radius: 20px;
   padding: 12px 14px 20px;
 }
 ```
+
+0.3.5 起 `--dsw-alias-bg-base` 不再是 `transparent`，而是 86% 的可读底；壁纸改由
+外壳、会话根与欢迎页留白显式展示（见第十二节）。板底仍是“一层底”而不是逐轮画框，
+只是从 30% 提到 78%：亮壁纸上正文与时间才有 4.5:1，板外仍是完整壁纸。
 
 - 挂载点 `[data-chat-flow]` 是 `ChatView.tsx:244` 的 `.column`（`max-width:
   var(--dsh-chat-content-width)`、`margin: 0 auto`），只包消息流；输入座位是它的
@@ -264,16 +272,25 @@ html[data-remielle-dan] [data-chat-flow]:not([data-step-process-content]) {
 - 底、边、圆角、阴影都在 `patches.css` 的同一条规则里；不要只改其中一类。
 - 0.1.7 起上底的是内层 `[data-message-bubble]`（`UserContent.tsx:47`）；外层只在
   没有内层气泡时兜底，用 `:not(:has([data-message-bubble]))` 判。
+- 2026-12-14 起板内气泡透明度从消息板规则派生（唯一派生位置）：
+  `--remielle-bubble-alpha = calc(0.1364 / max(0.1364, 1 - var(--remielle-surface-side-alpha, 0.78)))`，
+  等价于合成不透明度 `min(1, B + 0.1364)`；默认 side 78% → 气泡自身 62%（叠加 91.64%），
+  90% 起为 100% 实色，由既有描边区分。板内普通用户气泡与 `PendingSteeringBubble` /
+  `PendingSubmissionBubble` 的回显都位于 `[data-chat-flow]` 内，继承这个值。
+- 作用域按元素是否在消息板内：`QueueDock.tsx` 在消息板外也会生成
+  `data-submission-echo`（`QueueDock.tsx:350`），没有板祖先，沿用 `html` 上的 62% 回退；
+  过程组在自身规则里固定 62%，不读派生值。
 
 ### 过程组的一层底（2026-11-27，作者要求）
 
 一轮里散落的过程行（运行命令 / 搜索文件内容 / 思考）原本直接浮在板上。作者报这些
 灰色辅助文字读不清，给的参照是 kimino：把整组过程行包进一块圆角深底。要求照做，
-唯一改动是底不做实心，透度对齐作者自己的用户消息气泡。
+唯一改动是底不做实心。2026-12-14 起它固定在 62%，不继承消息板派生的
+`--remielle-bubble-alpha`（过程组位于板内，否则会随 side 滑块变深或变透）。
 
 ```css
 html[data-remielle-dan] [data-step-process] {
-  background-color: rgba(29, 51, 79, var(--remielle-bubble-alpha, 0.62));
+  background-color: rgba(8, 15, 28, 0.62);
   border: 1px solid rgba(103, 220, 231, 0.16);
   border-radius: 14px;
   padding: 8px 12px;
@@ -284,6 +301,8 @@ html[data-remielle-dan] [data-step-process] {
 
 - **落点**：`ChatGroupSeat.tsx:194` 的 `.root`。该属性源码里只出现一次，与
   `-body` / `-content` / `-icon` / `-chevron` 是不同的属性名。
+- **固定 62%**：过程组在消息板内部，若读父级派生的 `--remielle-bubble-alpha` 会跟着
+  「右栏与聊天消息板」滑块变化；所以规则里直接写死 `rgba(8, 15, 28, 0.62)`。
 - **与「逐节点加背景」的区别要说清**：那条作废的路线是给**兄弟节点**逐个加背景，
   拿背景去拼「一轮」的形状，而一轮在 DOM 里没有容器，所以必然拼成一摞卡片。
   这里加底的对象是**真实存在的祖先容器**，成员是它的后代。不是拼，是托。
@@ -314,11 +333,12 @@ html[data-remielle-dan] [data-step-process] {
 2. **删规则前先确认它有没有在起作用。** 0.1.5 为「纸」写的那批透明规则，
    在纸退役后只剩副作用（抹掉原生悬停、让排版偏离原生），所以整段删除而非保留。
 
-## 九、设置页分区（0.1.7 建，0.2.0 加开关）
+## 九、设置页分区（0.1.7 建，0.2.0 加开关，0.3.5 加底色滑块）
 
 0.1.7 删掉了右下角的透明度浮窗，改为向 DSH 官方设置页注册一个分区。分区最初是**只读占位**：
 先把位置占住，可调的控件留待后续版本。0.2.0 给它装了第一个真控件——主题外观开关
-（四件套怎么摘、状态存哪、关闭态长什么样，见第十节）；剩下的仍是只读展示。
+（四件套怎么摘、状态存哪、关闭态长什么样，见第十节）；0.3.0 加了壁纸；
+0.3.5 起又多了「底色不透明度」四行滑块（见本节末）。
 
 ### 槽与注册形状
 
@@ -353,9 +373,11 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 而这里要的是一个「点一下立刻换外观」的界面状态，落在这一页的浏览器存储里就够。
 注册了却要重启才认的控件，看起来像坏了，比没有更糟。（0.2.0 起的开关详见第十节。）
 
-三个值是**渲染时现读**页面计算样式拿到的（`--remielle-bubble-alpha`、消息板背景色、
-输入文字颜色），读不到才退到写死的兜底 `0.62` / `rgba(11, 18, 30, 0.3)` / `rgb(255, 77, 77)`。
-自报里 `board` 字段就是这块板（0.2.1 起）；`chatRegion` 只剩「外壳是否透明」这一个用途。
+一个只读值是**渲染时现读**页面计算样式拿到的（输入文字颜色）。
+消息板底不再是只读行：0.3.5 起由「右栏与聊天消息板」滑块直接显示百分比；
+2026-12-14 起气泡透明度也不再是只读行，改由该滑块下方的「用户气泡随聊天消息板调节」
+说明承接（实际值由 CSS 从 side alpha 派生，不再通过 `getComputedStyle` 读旧值）。
+自报里 `board` 字段仍是那块板（0.2.1 起）；`chatRegion` 只剩「外壳是否透明」这一个用途。
 这样以后改 CSS，设置页不会显示旧数字；代价是这行数字反映的是「当前页面」而非「配置里的值」。
 
 ### 失败降级
@@ -365,9 +387,10 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 结果会写进前端自报：`settingsSection` 为 `ok` 或 `failed: …`，另有 `bubblePanel: 'removed'`。
 
 顺带：浮窗当年写的 localStorage 键 `remielle:bubble-alpha` 在启动时 `removeItem` 清掉，
-免得以后有人以为还有东西在读它。气泡透明度本身固定在 `patches.css` 的
-`html[data-remielle-dan] { --remielle-bubble-alpha: 0.62; }`（0.2.1 从 55% 调到 62%），
-运行时没有东西再改写它。
+免得以后有人以为还有东西在读它。`patches.css` 的
+`html[data-remielle-dan] { --remielle-bubble-alpha: 0.62; }`（0.2.1 从 55% 调到 62%）
+是板外回退值：板内由消息板规则按 side 滑块派生，过程组固定 62%，
+运行时没有东西改写这个变量。
 
 ### 样式放在哪
 
@@ -381,6 +404,53 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 
 颜色仍然全部走 `--dsw-alias-*`：开启态跟主题 token 走，关闭态跟宿主 token 走，同一份样式两态通用。
 每个 token 都在 `skin-center/contracts/official-tokens-v1.json` 的 329 条里，不写死色值。
+
+### 底色不透明度（0.3.5）
+
+位置在「壁纸」卡下面，四行：主内容区 / 右栏与聊天消息板 / 输入卡 / 菜单与弹窗。
+每行是原生 `<input type="range">`，`min=0 max=100 step=1`，行尾一个 `<span>` 显示当前百分比。
+范围输入支持方向键、Home / End、触控和焦点。每行预览把当前壁纸分成左右两部分，
+右侧读取与实际页面相同的 `--remielle-surface-*` 叠色。设置窗口打开时也能直接看到拖动效果。
+
+**值住在哪**：`client.js` 的 `SURFACE_GROUPS` 是四组的唯一清单
+（`key / label / note / alphaVar / storeKey / defaultPct`）。每组一个 localStorage 键
+`remielle-dan:surface-main|side|input|overlay`，值是十进制整数字符串。
+不存一个 JSON 整包：两个窗口可以同时拖不同的组，整包写入会让后写的那个覆盖另外三组；
+按组写只碰自己的键。读取时 `parseSurfacePct` 只接受 0–100 的整数，
+缺失、小数、负数、越界、非数字都按组回退 `defaultPct`；0 与 100 合法。
+`storage` 事件按 key 找到对应组，只同步那一组；`event.key === null`（`clear()`）时四组一起回读。
+坏值只回退、不修复，避免读一次就改写用户的存储。
+
+**运行时**：`createThemeRuntime` 持有一份 `surfacePct` Map，和 `enabled` / `bgImage` 一样
+独立于 `attached`。`attach()` 在背景层之后调用 `applySurfacePct()`，把四组百分比写成
+`<html>` 内联的 `--remielle-surface-*-alpha`（`0.86` / `0` / `1` 这样的字符串）；
+`detach()` 先 `clearSurfacePct()` 再拆四件，`dispose()` 走同一条 detach。
+关掉设置页只是组件卸载，内联变量仍在，所以外观继续生效；刷新 / 重开时 runtime 从四个键恢复。
+
+**为什么写在 html、为什么 token 块不能声明 alpha**：token 块生成两份
+（`html[data-remielle-dan]` 与 `html[data-remielle-dan] body`），body 那份是菜单 / 弹窗的祖先。
+若 alpha 默认值写进 token 块，body 会声明同名变量，盖掉从 html 继承下来的覆盖，
+菜单与弹窗就永远是回退值。所以默认值只放在
+`rgba(8, 15, 28, var(--remielle-surface-*-alpha, 0.86))` 的第二个参数里，运行时只写 html 内联。
+`check-contrast.mjs` 对这两条都有结构检查，`test-contrast-guard.mjs` 有对应负例。
+
+**恢复默认**：`resetSurfaces()` 把四组内存值设回 `defaultPct`、重新 apply、删除四个存储键。
+删键而不是写默认值，是为了以后改默认值时「没动过滑块的人」能跟着新默认走。
+
+**气泡跟随（2026-12-14）**：side 滑块同时驱动聊天板与板内用户气泡，仍只用
+`remielle-dan:surface-side` 一个存储键。派生只在 `patches.css` 的板规则一处：
+`--remielle-bubble-alpha = calc(0.1364 / max(0.1364, 1 - var(--remielle-surface-side-alpha, 0.78)))`，
+合成不透明度 `min(1, B + 0.1364)`；默认 78% → 气泡自身 62%（叠加 91.64%），
+90% / 100% → 100%。板内普通气泡与待发送回显继承它；过程组固定 62%，
+板外 QueueDock 的 `data-submission-echo` 沿用 html 上的 62% 回退。
+设置页「右栏与聊天消息板」行下方显示「用户气泡随聊天消息板调节」，
+旧的固定「用户气泡透明度」只读行与专用读取代码已移除。
+
+**关主题**：`surfaceCard` 只在 `enabled` 时渲染；关闭态下没有可调外观，显示了反而误导。
+
+**时间线主按钮**：DSH 的 `.dsh-timeline .timeline-primary` 用 `--dsw-alias-bg-base` 当前景色，
+主内容区拖到 0% 时会一起透明。`patches.css` 把它固定成 `--dsw-alias-label-primary-inverted`，
+与浅色 `label-primary` 底成对，不受滑块影响。
 
 ### 依据
 
@@ -440,8 +510,9 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 
 分区注册与样式仍然解耦：**开关本身永远点得动**，它不会把开回主题的那把钥匙一起锁在里面。
 
-关闭态仍然**不渲染**「当前值」那张卡。那三个数是渲染时现读计算样式得到的，主题一关就全退到
-写死的兜底值（例如气泡透明度仍显示 62%，而气泡根本不存在）。宁可不显示，也不给错数字。
+关闭态仍然**不渲染**「当前值」卡与「底色不透明度」卡。前者那个数是渲染时现读计算样式
+得到的，主题一关就退到写死的兜底值（例如输入文字颜色会显示兜底的红色，而主题外观不存在）；
+后者没有可调的外观。宁可不显示，也不给错数字或点不动的滑块。
 
 ### 为什么不走 configForms，也不靠禁用插件
 
@@ -460,6 +531,7 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 自报 JSON 新增两个字段：`themeEnabled`（开关状态）与 `hasUseState`（hooks 前提是否成立），
 `layer` 的语义变成「背景层此刻在不在」。切一次开关就补一条自报，所以
 `.client-report.log` 里能直接看到 `themeEnabled` 的两次翻转，不必只靠肉眼。
+0.3.5 起自报再加 `surfaces`（四组当前百分比），桌面验收时可对照滑块与界面。
 那条自报**延后 400ms 才采**：插入 `<link>` 到样式生效是异步的，立刻读完会拿到应用前的值
 （veil 变量还是「未定义」、正文区还是原生底色），日志就会把「开了」记成「没生效」。
 
@@ -561,4 +633,73 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 那个插件走 DSH 的装饰层，本插件自己铺 `#remielle-dan-bg`（`z-index:-1`），
 两者互不知道对方。同时装可能出现两层壁纸。已知边界，本版不处理。
 
+## 十二、壁纸与可读底的分工（0.3.5）
 
+0.1.5 为了“壁纸透上来”把 `--dsw-alias-bg-base` 设成了 `transparent`。副作用是：
+所有**没有自绘底色**的主区页面、右栏停靠面和浮层都直接坐在壁纸上——浅色字压亮壁纸时
+读不清。0.3.5 不再让“壁纸可见”和“字可读”共用一个透明 token，而是把职责拆开：
+
+- **壁纸由外壳与留白显式展示**：这些元素在 `patches.css` 里单独设透明。
+- **内容表面各自提供可读底**：仍然只改背景颜色，不用全局 `opacity`，也不拿
+  `backdrop-filter` 改停靠结构；浮窗、分栏的位置和尺寸继续由 DSH 排版。
+
+### 分工表
+
+| 区域 | 谁负责底 | 选择器 / 依据 | 默认档位 |
+|---|---|---|---|
+| 窗口外壳 | 不画底，壁纸透出 | `div:has(> [data-shell-bottom])`；`AppFrame.tsx:348` 的 bottomRow 是 frame 直接子节点 | 透明 |
+| 中栏 / 右栏轨道 | 不画底，壁纸透出 | frame 的直接子 div 中，包含 `[data-global-panel]`、`[data-conversation-content]` 或 `[data-sidebar-right-panel]` 的那个；对应 `AppFrame.module.css` 的 `.centerCol` / `.rightbarCol`（Windows / darwin 会铺 bg-base） | 透明 |
+| 主区共享页面容器 | 连续可读底 | `[data-global-panel]`；`AppFrame.tsx:61`，`panelId !== null` 时出现，包住所有注册到主区的页面 | main 86% |
+| 会话根 / 欢迎页留白 | 不画底，壁纸透出 | `[data-phase]:has([data-conversation-content])`；`ConversationRoot.module.css:7` 的 `.root`，`ConversationMainPanel.tsx:38` 挂 `data-phase` | 透明 |
+| 会话标题栏 / 欢迎标题 | 局部可读底 | 活跃会话的标题栏与 HeroShell 的标记 | side 78% |
+| 聊天消息板 | 可读底 + 派生板内气泡透明度 | `[data-chat-flow]:not([data-step-process-content])`；`ChatView.tsx:244` 的 `.column`；同规则派生 `--remielle-bubble-alpha` | side 78%（默认气泡自身 62%） |
+| 板外待发送队列 | 沿用 html 回退 62% | `QueueDock.tsx:350` 在消息板外生成 `data-submission-echo`，无板祖先 | 62% |
+| 输入卡 | 可读底 | `[data-composer-card]` + `--dsw-specific-input-major`；`InputBar.tsx:462` | input 90% |
+| 右栏停靠 / 开始页 | 可读底 | `[data-sidebar-right-panel]` 上重设 `--dsw-alias-bg-base`；dockkit 的 `.tabHost:not(.float)` / `.emptyTabHost` 已经读它（`dockkit.module.css:170-173`） | side 78% |
+| 右栏浮窗 | 可读底 | `[data-dockkit-float]`；`TabLayout.tsx:90` 的 section，DSH 原本读 `--dsw-alias-bg-layer-2` | overlay 94% |
+| 设置 / 模态 / 账号全屏 / 抽屉 | 可读底 | `[data-shortcut-modal="settings"]`（`SettingsRoot.tsx:77`）、`[role="dialog"][aria-modal="true"]`（`Modal.tsx:65-67`）、`[data-shortcut-modal="platform"]`（`PlatformOverlay.tsx:85`）、`[data-shortcut-modal="sidebar"]`（`SidebarRoot.tsx:291`） | overlay 94% |
+| 菜单 / 自绘 popover | 可读底 | `--dsw-menu-surface-fill`（`MenuSurface.module.css:26` 的 `.material`）与 `--dsw-specific-menu`（GoalBar / QueueDock / TodoPanel / HoverCard 等） | overlay 94% |
+| 左栏（常驻） | 保留通透 | `--dsw-specific-sidebar-fill`（0.42）；AppFrame 的 `.sidebarCol` 与 `SidebarRoot` 的 `.root` 都读它 | 42% |
+
+### 为什么不是另一种写法
+
+- **不能用全局 `opacity`**：它会把停靠结构、弹层和文字一起变淡，而且会创建新的层叠上下文，
+  把浮窗与分栏的层序交给主题而不是 DSH。
+- **不能用 `backdrop-filter` 给停靠面“补”底**：停靠/分栏的几何与层序是 DSH 的职责；
+  主题只该画背景颜色。浮窗和菜单原有的模糊是 DSH 自己的材质，不动它。
+- **不能只改 `--dsw-alias-bg-base`**：它同时被 frame、centerCol、会话根、dockkit 和若干
+  内部组件读取。只改 token 会二选一：要么壁纸全被盖住，要么某些区域仍然透明。
+  所以 token 负责“可读底”，元素规则负责“哪里透出壁纸”。
+- **自动化任务与任务看板的根容器负责绘制底色**：两者本身读取 `--dsw-alias-bg-base`，
+  共享容器让它们直接绘制。看板内框透出同一层底，详情与浮层仍可单独着色。
+
+### 数值与护栏
+
+`skin.css` 维护四档默认值：main 86% / side 78% / input 90% / overlay 94%，色相统一为
+`rgb(8, 15, 28)`；alpha 拆成 `--remielle-surface-*-alpha`，默认值放在 `var()` 的回退里，
+设置页四行滑块写同一组变量（详见第九节）。side 档还经消息板规则派生板内气泡透明度：
+`--remielle-bubble-alpha = 0.1364 / max(0.1364, 1 - side-alpha)`，默认 78% → 62%，
+合成 `min(1, B + 0.1364)`；过程组与板外队列各自固定/回退 62%。弱色 token 同步提亮：
+`label-tertiary` 由 `#8997A7` 改为 `#AEBECD`，`label-caption` 改为 `#A3B3C4`；
+旧的 tertiary 在纯白壁纸 + side 档只有 3.3:1。
+
+`scripts/check-contrast.mjs` 的亮底组把这些背景叠在 `#ffffff` 上算 WCAG 比值，
+覆盖主区 / 右栏 / 聊天板 / 浮层 / 输入卡的主字、说明字、次级字、快捷键与红字。
+结构检查另要求四档 surface 都带可被滑块覆盖的 alpha 回退，且四个 alpha 变量
+不许声明进 token 块（否则 body 那份会盖掉覆盖）。`scripts/test-contrast-guard.mjs`
+除了原有四个亮底负例（主区过透、弱色回退、输入卡过透、删掉 side 底），
+再加两个负例：把 surface 写死成不可覆盖的颜色、把 alpha 声明进 token 块。
+主区对比度检查实际使用的 `--dsw-alias-bg-base`。
+
+### 仍未人工验收
+
+静态检查能证明“叠色后的比值”，证明不了“好看”与“分层是否合理”。需要实机看：
+Windows 外壳与中栏的壁纸留白、右栏停靠 / 开始页 / 浮窗 / 全屏 / 折叠、
+主区插件页与任务页的滚动标题栏、设置 / 菜单 / 账号全屏、以及新会话与已有会话的
+输入区、宿主亮色壁纸与纯白底对照。
+
+底色不透明度还要在真机上拖一遍：四行分别到 0 / 100 / 中值，看右侧百分比与界面同步、
+右栏与聊天板是否共用 side、输入卡与浮层是否各走各的、关主题再开与刷新后值是否保留、
+「恢复默认」是否一次回四项并清键；时间线设置页主按钮在主内容区 0% 时是否仍清楚。
+假 DOM 冒烟只能证明状态与清理逻辑，证明不了观感与真实 `storage` / 渲染时序。
+详见 `README.md` 的「已知边界」。

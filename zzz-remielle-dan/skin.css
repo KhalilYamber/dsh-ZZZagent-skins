@@ -18,6 +18,30 @@
   --remielle-veil-mid: rgba(7, 19, 33, 0);
   --remielle-veil-bot: rgba(7, 19, 33, 0);
 
+  /* ── 可读底色（2026-12-12）────────────────────────────────────────────────
+     壁纸的显示职责在**外壳与留白**：窗口外壳、聊天页外围、欢迎页留白由
+     patches.css 显式设成透明，让壁纸透出来。内容表面则共用下面这四档深蓝灰底，
+     文字与控件仍各用各的别名色——透明度只写在背景颜色上，不用全局 opacity，
+     也不拿 backdrop-filter 改停靠结构。
+
+     四档的先后关系：main（主区共享页面容器）→ side（右栏 / 开始页 / 聊天板）
+     → input（输入卡）→ overlay（设置、菜单、抽屉、浮窗）。数值以纯白壁纸为
+     最坏情况校准；scripts/check-contrast.mjs 的「亮底」组会拿 #fff 做叠色，
+     低于 4.5:1 就拦住。改这里必须同步跑那条护栏。
+
+     0.3.5 起 alpha 拆成独立的 --remielle-surface-*-alpha，设置页四行滑块
+     运行时把覆盖值写在 <html> 的内联样式上；这里只给回退值（86 / 78 / 90 / 94）。
+     **不要把这四个 alpha 变量声明进 token 块**：生成脚本会把 token 块同时写到
+     html 与 body，body 上的声明会盖掉 html 的覆盖，菜单和弹窗（挂在 body 下）
+     就只剩 CSS 回退值。回退必须留在 var() 的第二个参数里。
+     client.js 的 SURFACE_GROUPS.defaultPct 与这里一一对应，改一处要改两处。 */
+  --remielle-surface-main: rgba(8, 15, 28, var(--remielle-surface-main-alpha, 0.86));
+  --remielle-surface-side: rgba(8, 15, 28, var(--remielle-surface-side-alpha, 0.78));
+  --remielle-surface-input: rgba(8, 15, 28, var(--remielle-surface-input-alpha, 0.90));
+  --remielle-surface-overlay: rgba(8, 15, 28, var(--remielle-surface-overlay-alpha, 0.94));
+  /* 输入区红字（patches.css 读它；对比度护栏也拿它配对） */
+  --remielle-input-color: #FF4D4D;
+
   /* ── Glass tiers ─────────────────────────────────────────────────────────── */
   --dsw-glass-normal: rgba(18, 25, 39, 0.46);
   --dsw-glass-high: rgba(10, 18, 31, 0.78);
@@ -77,10 +101,12 @@
   /* ── Alias palette ───────────────────────────────────────────────────────── */
   /* 「应用底板」。上游皮肤这里是 var(--dsw-glass-normal) = rgba(18,25,39,0.46)，
      也就是 DSH 应用外壳那层铺满窗口的 46% 黑底 —— 壁纸在它下面，被压掉近一半亮度。
-     作者定位到「整张图偏暗」的真正来源就是它（不是背景图上那层 0.28 的渐变）。
-     取 transparent：让壁纸透上来；kimino 主题的同一个 token 也是全透明的。
+     0.1.5 曾把它改成 transparent 让壁纸透上来，结果所有**没有自绘底色的页面**
+     都直接坐在壁纸上，浅字在亮壁纸上读不清。
+     2026-12-12 起恢复为「可读底」：shared surface 的 main 档（约 86%），
+     壁纸改由外壳与留白显式展示（patches.css 把 frame / 会话根 / 欢迎页留白设透明）。
      面板/卡片仍由 --dsw-alias-bg-layer-1/2/3 提供，不靠这一层。 */
-  --dsw-alias-bg-base: transparent;
+  --dsw-alias-bg-base: var(--remielle-surface-main);
   --dsw-alias-bg-layer-1: rgba(17, 25, 39, calc(.42 + var(--dsh-skin-scrim, 0) * .3));
   --dsw-alias-bg-layer-2: rgba(24, 31, 46, calc(.46 + var(--dsh-skin-scrim, 0) * .3));
   --dsw-alias-bg-layer-3: rgba(30, 28, 44, calc(.46 + var(--dsh-skin-scrim, 0) * .3));
@@ -90,7 +116,7 @@
   --dsw-alias-bg-mask-photo: rgba(7, 19, 33, 0.9);
   --dsw-alias-bg-module-platform: var(--dsw-glass-normal);
   --dsw-alias-bg-multi-select: rgba(24, 31, 46, 0.46);
-  --dsw-alias-bg-overlay: rgba(20, 26, 42, 0.9);
+  --dsw-alias-bg-overlay: var(--remielle-surface-overlay);
   --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.06);
   --dsw-alias-border-inverted2: rgba(255, 255, 255, 0.6);
   --dsw-alias-border-inverted: rgba(255, 255, 255, 0.4);
@@ -126,7 +152,10 @@
   --dsw-alias-interactive-bg-hover-danger: rgba(241, 113, 127, 0.12);
   --dsw-alias-interactive-bg-hover-solid: #1f3a56;
   --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.07);
-  --dsw-alias-label-caption: #8997A7;
+  /* 弱色文字（说明 / 时间 / 占位）在 78% 的右栏和聊天板上也要过 4.5:1。
+     纯白壁纸是最坏情况：旧的 #8997A7 在 side 档只有 3.3:1，这里提亮一档；
+     secondary 不动，仍保留三级层次。 */
+  --dsw-alias-label-caption: #A3B3C4;
   --dsw-alias-label-dimmed: #52709a;
   --dsw-alias-label-primary-bluish: #dcf8fa;
   --dsw-alias-label-primary-dimmed: #adbfd6;
@@ -136,7 +165,7 @@
   --dsw-alias-label-primary-inverted: #071321;
   --dsw-alias-label-primary: #F8F3F5;
   --dsw-alias-label-secondary: #C0CAD5;
-  --dsw-alias-label-tertiary: #8997A7;
+  --dsw-alias-label-tertiary: #AEBECD;
   --dsw-alias-markdown-citation: rgba(24, 31, 46, 0.44);
   --dsw-alias-markdown-code-block-banner: var(--dsw-glass-high);
   --dsw-alias-markdown-code-block: var(--dsw-glass-high);
@@ -186,9 +215,13 @@
   --dsw-alias-onboarding-checkbox-border: var(--dsw-alias-border-l2); /* DSH 暗色原值就是这样取的 */
   --dsw-specific-bubble-highlight: #1f3a56;
   --dsw-specific-bubble: #1d334f;
-  --dsw-specific-input-major: rgba(10, 17, 31, 0.44);
+  --dsw-specific-input-major: var(--remielle-surface-input);
   --dsw-specific-login-input: rgba(13, 22, 39, 0.5);
-  --dsw-specific-menu: var(--dsw-glass-float);
+  /* 菜单面（MenuSurface 的 .material 读 --dsw-menu-surface-fill；
+     一些自绘 popover 读 --dsw-specific-menu）。两者都落到 overlay 档，
+     让原生菜单与自绘浮层是同一块可读底。 */
+  --dsw-menu-surface-fill: var(--remielle-surface-overlay);
+  --dsw-specific-menu: var(--remielle-surface-overlay);
   --dsw-specific-selector: rgba(24, 31, 46, 0.5);
   /* 侧栏底色。2026-11-25：从 0.10 调到 0.42，向 kimino 的侧栏实度靠齐
      （原来 0.10 太透，壁纸把字压得发飘）。色相仍是本主题的深蓝。

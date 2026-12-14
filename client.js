@@ -39,8 +39,48 @@ window.__ModuleLoader__.load({
     // 壁纸的跨窗口信标：存最近一次的 updatedAt。别的窗口改了壁纸，这个窗口
     // 靠它收到 storage 事件，再去问一次宿主「现在是谁」。值本身不作判断依据。
     const WALLPAPER_KEY = 'remielle-dan:wallpaper';
+    // 0.3.5：四档共享可读底的 alpha 覆盖。颜色仍在 skin.css 的
+    // --remielle-surface-*（rgb(8, 15, 28) + 这里的 alpha 变量），运行时只把
+    // 百分比写进 <html> 的 --remielle-surface-*-alpha。默认值必须与 skin.css
+    // 的 var() 回退一致；分组存储让两个窗口可以同时拖不同的组，各写各的键。
+    // side 这一组还会经 patches.css 的消息板规则派生气泡自身透明度（无独立存储键）。
+    const SURFACE_GROUPS = [
+      {
+        key: 'main',
+        label: '主内容区',
+        note: '插件页、自动化任务、任务看板等页面',
+        alphaVar: '--remielle-surface-main-alpha',
+        storeKey: 'remielle-dan:surface-main',
+        defaultPct: 86,
+      },
+      {
+        key: 'side',
+        label: '右栏与聊天消息板',
+        note: '用户气泡随聊天消息板调节',
+        alphaVar: '--remielle-surface-side-alpha',
+        storeKey: 'remielle-dan:surface-side',
+        defaultPct: 78,
+      },
+      {
+        key: 'input',
+        label: '输入卡',
+        alphaVar: '--remielle-surface-input-alpha',
+        storeKey: 'remielle-dan:surface-input',
+        defaultPct: 90,
+      },
+      {
+        key: 'overlay',
+        label: '菜单与弹窗',
+        note: '包含设置窗口和右栏浮窗',
+        alphaVar: '--remielle-surface-overlay-alpha',
+        storeKey: 'remielle-dan:surface-overlay',
+        defaultPct: 94,
+      },
+    ];
+    const SURFACE_BY_STORE_KEY = new Map(SURFACE_GROUPS.map((group) => [group.storeKey, group]));
+    const SURFACE_BY_KEY = new Map(SURFACE_GROUPS.map((group) => [group.key, group]));
     // 改动这个标记，就能在 .client-report.log 里认出「页面跑的是哪一版」。
-    const BUILD_TAG = '0.3.4';
+    const BUILD_TAG = '0.3.5';
 
     // 背景层：遮罩在上、图在下（CSS 多重背景，写在前的在上层）。
     //
@@ -93,6 +133,26 @@ html[${ATTR}] body {
       }
     };
 
+    // 0–100 的整数百分比；0 与 100 都是合法值。字符串与数字都收，
+    // 其余（小数、负数、空串、非数字、越界）按「无效」处理，由调用方回退。
+    const parseSurfacePct = (raw, fallback) => {
+      if (typeof raw === 'number') {
+        return Number.isInteger(raw) && raw >= 0 && raw <= 100 ? raw : fallback;
+      }
+      if (typeof raw !== 'string' || !/^\d{1,3}$/.test(raw)) return fallback;
+      const value = Number(raw);
+      return Number.isInteger(value) && value >= 0 && value <= 100 ? value : fallback;
+    };
+
+    // 按组读存储：一个组坏了只回退这个组，不连累另外三组。
+    const readStoredSurfacePct = (group) => {
+      try {
+        return parseSurfacePct(window.localStorage.getItem(group.storeKey), group.defaultPct);
+      } catch (e) {
+        return group.defaultPct;
+      }
+    };
+
     const createThemeRuntime = (initialEnabled) => {
       let enabled = false;
       let attached = false;
@@ -103,7 +163,44 @@ html[${ATTR}] body {
       // BASE_CSS 里的默认插画。必须记在闭包里：关掉主题时 bg 被移除，它身上
       // 的 inline style 跟着没了，重新打开时要靠这个变量把用户那张图复原。
       let bgImage = '';
+      // 0.3.5：四档底色 alpha 的当前值，按组从存储恢复。它必须独立于 attached
+      // 存在：主题关着时也要记住值，重新打开时 attach() 才能一次补上。
+      const surfacePct = new Map(
+        SURFACE_GROUPS.map((group) => [group.key, readStoredSurfacePct(group)]),
+      );
       const listeners = new Set();
+
+      const surfacePercents = () => Object.fromEntries(
+        SURFACE_GROUPS.map((group) => [group.key, surfacePct.get(group.key)]),
+      );
+
+      const htmlStyle = () => {
+        try {
+          return document.documentElement.style || null;
+        } catch (e) {
+          return null;
+        }
+      };
+
+      // 把四档 alpha 写到 <html> 的内联样式上。为什么是 html 而不是 body：
+      // theme.css 的 token 块在 html 与 body 各写一遍，body 那份会读继承来的
+      // --remielle-surface-*-alpha；写在 html 上，挂在 body 下的菜单/弹窗也能
+      // 读到同一份覆盖，而不会被 body 的 token 声明盖掉。
+      const applySurfacePct = () => {
+        if (!attached) return;
+        const style = htmlStyle();
+        if (style === null || typeof style.setProperty !== 'function') return;
+        for (const group of SURFACE_GROUPS) {
+          style.setProperty(group.alphaVar, String(surfacePct.get(group.key) / 100));
+        }
+      };
+
+      // 关闭/卸载时把插件写上去的覆盖逐条摘掉，原生外观才算真的回来。
+      const clearSurfacePct = () => {
+        const style = htmlStyle();
+        if (style === null || typeof style.removeProperty !== 'function') return;
+        for (const group of SURFACE_GROUPS) style.removeProperty(group.alphaVar);
+      };
 
       // 把 bgImage 落到背景层上。bg 不存在（主题关着）时只记住值、等 attach
       // 补上——所以关闭态下收到跨窗口的换图消息也不会丢。
@@ -150,6 +247,8 @@ html[${ATTR}] body {
         // 没关系；有了可换壁纸之后漏掉它，就会「关掉主题再开，壁纸回到默认
         // 插画」——这是本功能最容易漏的一处。
         applyBgImage();
+        // 0.3.5：主题打开时把已保存的四档 alpha 一次补上，包含「关掉再开」。
+        applySurfacePct();
       };
 
       // 拆的顺序与建相反：背景层 → 基础规则 → 样式表 → 属性。先撤壁纸，再撤
@@ -158,6 +257,9 @@ html[${ATTR}] body {
       const detach = () => {
         if (!attached) return;
         attached = false;
+        // 0.3.5：先摘插件写进 <html> 的四档 alpha，再撤 token 作用域；
+        // 少了这一步，主题关掉后内联变量仍然存在，只是没人读，属于残留。
+        clearSurfacePct();
         if (bg !== null) { bg.remove(); bg = null; }
         if (base !== null) { base.remove(); base = null; }
         if (link !== null) { link.remove(); link = null; }
@@ -184,6 +286,43 @@ html[${ATTR}] body {
         setBgImage(next) {
           bgImage = typeof next === 'string' ? next : '';
           applyBgImage();
+        },
+        // 0.3.5：四档底色。set 的 persist=false 用于跨窗口同步；reset 删掉
+        // 四组存储键，让以后改默认值时「没动过滑块的人」能跟着新默认走。
+        surfacePercents,
+        setSurfacePct(key, value, persist) {
+          const group = SURFACE_BY_KEY.get(key);
+          if (group === undefined) return;
+          const next = parseSurfacePct(value, group.defaultPct);
+          if (surfacePct.get(group.key) === next) return;
+          surfacePct.set(group.key, next);
+          applySurfacePct();
+          if (persist !== false) {
+            try {
+              window.localStorage.setItem(group.storeKey, String(next));
+            } catch (e) {
+              /* 存不住：本次会话仍然可调，只是刷新后回到旧值/默认值 */
+            }
+          }
+          emit();
+        },
+        resetSurfaces(persist) {
+          let changed = false;
+          for (const group of SURFACE_GROUPS) {
+            if (surfacePct.get(group.key) !== group.defaultPct) changed = true;
+            surfacePct.set(group.key, group.defaultPct);
+          }
+          applySurfacePct();
+          if (persist !== false) {
+            for (const group of SURFACE_GROUPS) {
+              try {
+                window.localStorage.removeItem(group.storeKey);
+              } catch (e) {
+                /* 同上：删不掉不影响本次会话 */
+              }
+            }
+          }
+          if (changed) emit();
         },
         subscribe(fn) {
           listeners.add(fn);
@@ -212,9 +351,10 @@ html[${ATTR}] body {
     };
 
     // ── 设置页分区（0.1.7 起，0.2.0 加开关）───────────────────────────────
-    // 0.1.7 起气泡透明度定为定值（0.2.1 从 55% 调到 62%，写在 patches.css 的
-    // --remielle-bubble-alpha），原来那个右下角浮窗整套删除，改向官方设置页注册
-    // 一个分区；0.2.0 在那栏顶部装了主题开关，其余仍是只读展示。
+    // 0.1.7 起气泡透明度不再有独立浮窗（0.2.1 从 55% 调到 62%，写在 patches.css 的
+    // --remielle-bubble-alpha；2026-12-14 起板内气泡由消息板规则按 side 滑块派生），
+    // 原来那个右下角浮窗整套删除，改向官方设置页注册一个分区；0.2.0 在那栏顶部
+    // 装了主题开关，0.3.5 起把底色不透明度做成四行滑块。
     //
     // 契约来自本机已在工作的 yammory-system 插件（同版本 DSH，非猜测）：
     //   ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -354,13 +494,6 @@ html[${ATTR}] body {
       const useState = react.useState;
       const useEffect = react.useEffect;
 
-      const readVar = (name, fallback) => {
-        try {
-          return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-        } catch (e) {
-          return fallback;
-        }
-      };
       const computedOf = (selector, prop, fallback) => {
         try {
           const el = document.querySelector(selector);
@@ -372,16 +505,8 @@ html[${ATTR}] body {
 
       // 展示当前生效值：每次渲染现读页面算出来的值，读不到才用写死的兜底。
       // 这样以后改 CSS，设置页不会显示旧数字。
-      const liveBubblePct = () => {
-        const alpha = readVar('--remielle-bubble-alpha', '0.62');
-        return `${Math.round(Number(alpha) * 100)}%`;
-      };
-      // 0.2.1 起底画在消息板上，不再看正文区外壳（外壳现在是 transparent）。
-      const liveChatBg = () => computedOf(
-        '[data-chat-flow]:not([data-step-process-content])',
-        'backgroundColor',
-        'rgba(11, 18, 30, 0.3)',
-      );
+      // 0.2.1 起消息板底由「底色不透明度」的 side 滑块直接显示；2026-12-14 起
+      // 气泡透明度也改由该行的随动说明承接，旧的只读值与 readVar 一并移除。
       const liveInputColor = () => computedOf(
         '[data-composer-card] textarea, [data-composer-card] [contenteditable="true"]',
         'color',
@@ -403,7 +528,8 @@ html[${ATTR}] body {
           h('span', { className: 'remielle-set-k' }, name)),
         h('span', { className: 'remielle-set-value' }, value));
 
-      /** 设置页分区组件。0.3.0 起：主题开关 → 壁纸 → 只读当前值。 */
+      /** 设置页分区组件。0.3.0 起：主题开关 → 壁纸 → 只读当前值（现只剩输入文字颜色）；
+          0.3.5 起在壁纸下面加「底色不透明度」四行滑块。 */
       function RemielleSection() {
         const [enabled, setEnabled] = useState(() => theme.isEnabled());
         // 壁纸的 UI 状态全部住在这里。runtime 只管背景层，不存 meta。
@@ -412,9 +538,15 @@ html[${ATTR}] body {
         const [dragging, setDragging] = useState(false);
         const [wallError, setWallError] = useState('');
         const [wallNote, setWallNote] = useState('');
+        // 四档 alpha 的 UI 镜像。值本身由 runtime 持有（它同时负责写 <html>
+        // 的内联覆盖），这里只跟着它的订阅重渲染，避免出现第二个来源。
+        const [surfacePct, setSurfacePct] = useState(() => theme.surfacePercents());
 
         // 订阅运行时的状态：按钮自己点、另一个窗口改、将来别处改，标签都跟着走。
-        useEffect(() => theme.subscribe(() => setEnabled(theme.isEnabled())), []);
+        useEffect(() => theme.subscribe(() => {
+          setEnabled(theme.isEnabled());
+          setSurfacePct(theme.surfacePercents());
+        }), []);
 
         const remember = (meta) => {
           wallpaperState.custom = !!(meta && meta.custom);
@@ -517,9 +649,8 @@ html[${ATTR}] body {
           }
         };
 
-        // 关闭态不显示这三行（见下面的 valuesCard）：它们是现读计算样式拿的，
-        // 主题一关就全退到兜底值，显示出来就是错数字（比如气泡透明度仍写 62%，
-        // 而气泡根本不存在）。
+        // 关闭态不显示「当前值」行（见下面的 valuesCard）：它是现读计算样式拿的，
+        // 主题一关就退到兜底值，显示出来就是错数字。
 
         const currentText = wallpaper === null
           ? '读取中…'
@@ -604,9 +735,57 @@ html[${ATTR}] body {
 
         const valuesCard = enabled
           ? card('values', [
-            valueLine('v-bubble', '用户气泡透明度', liveBubblePct()),
-            valueLine('v-board', '消息板底', liveChatBg()),
             valueLine('v-input', '输入文字颜色', liveInputColor()),
+          ])
+          : null;
+
+        // 设置窗会盖住背后的页面，预览直接把同一档底色叠到当前壁纸上。
+        const previewImage = wallpaper === null
+          ? theme.bgImage() || urlOf(ART_URL)
+          : urlOf(wallpaper.custom && wallpaper.src ? wallpaper.src : ART_URL);
+        const surfaceCard = enabled
+          ? card('surfaces', [
+            h('h3', { key: 'surface-title', className: 'remielle-set-card-title' }, '底色不透明度'),
+            ...SURFACE_GROUPS.map((group) => h('div', {
+              key: group.key,
+              className: 'remielle-set-row remielle-set-row-slider',
+            },
+              h('div', { className: 'remielle-set-text' },
+                h('label', {
+                  className: 'remielle-set-k',
+                  htmlFor: `remielle-surface-${group.key}`,
+                }, group.label),
+                group.note ? h('span', { className: 'remielle-set-v' }, group.note) : null),
+              h('div', { className: 'remielle-set-range-wrap' },
+                h('span', {
+                  className: 'remielle-set-surface-preview',
+                  'aria-hidden': true,
+                  style: {
+                    '--remielle-set-preview-image': previewImage,
+                    '--remielle-set-preview-surface': `var(--remielle-surface-${group.key})`,
+                  },
+                }),
+                h('input', {
+                  id: `remielle-surface-${group.key}`,
+                  className: 'remielle-set-range',
+                  type: 'range',
+                  min: 0,
+                  max: 100,
+                  step: 1,
+                  value: surfacePct[group.key],
+                  'aria-label': `${group.label}底色不透明度`,
+                  onChange: (ev) => theme.setSurfacePct(group.key, Number(ev.target.value)),
+                }),
+                h('span', { className: 'remielle-set-pct' }, `${surfacePct[group.key]}%`)))),
+            h('p', { key: 'surface-hint', className: 'remielle-set-hint' },
+              '每行小图左侧是原壁纸，右侧是当前底色。0% 全透明，100% 为实色。'),
+            h('div', { key: 'surface-actions', className: 'remielle-set-actions remielle-set-card-actions' },
+              h('button', {
+                key: 'surface-reset',
+                className: 'remielle-set-btn',
+                type: 'button',
+                onClick: () => theme.resetSurfaces(),
+              }, '恢复默认')),
           ])
           : null;
 
@@ -642,6 +821,7 @@ html[${ATTR}] body {
             '主题外观的运行时开关：关掉后界面立刻回到 DSH 原生外观，插件仍然装着，随时可以再打开。'),
           themeCard,
           wallpaperCard,
+          surfaceCard,
           valuesCard,
           h('p', { className: 'remielle-set-foot' }, `Remielle Dan 主题插件 · ${BUILD_TAG}`));
       }
@@ -717,11 +897,25 @@ html[${ATTR}] body {
       // 插件被禁用、或页面卸载时，把还挂着的四件一起摘掉，退回原生。
       ctx.effect(() => () => theme.dispose());
 
-      // 跨窗口同步：另一个窗口动了开关，这个窗口跟着动。
+      // 跨窗口同步：另一个窗口动了开关或某一组滑块，这个窗口跟着动。
       // 只跟状态、不回写存储——storage 事件本来就不会回到写入方，但没必要冒险。
+      // 四组各用一个键：两个窗口同时拖不同的组时，各写各的，不会整包覆盖。
       const onStorage = (ev) => {
-        if (ev.key !== STORE_KEY) return;
-        theme.setEnabled(ev.newValue !== '0', false);
+        if (ev.key === STORE_KEY) {
+          theme.setEnabled(ev.newValue !== '0', false);
+          return;
+        }
+        if (ev.key === null) {
+          // localStorage.clear()：四组都回到各自的存储值（通常是默认值）。
+          for (const group of SURFACE_GROUPS) {
+            theme.setSurfacePct(group.key, readStoredSurfacePct(group), false);
+          }
+          return;
+        }
+        const group = SURFACE_BY_STORE_KEY.get(ev.key);
+        if (group !== undefined) {
+          theme.setSurfacePct(group.key, readStoredSurfacePct(group), false);
+        }
       };
       ctx.effect(() => {
         window.addEventListener('storage', onStorage);
@@ -849,6 +1043,9 @@ html[${ATTR}] body {
             // 0.3.0：壁纸此刻是不是自定义的、多大、叫什么。不含 dir（数据目录
             // 的绝对路径没必要写进落盘的日志里）。
             wallpaper: { ...wallpaperState },
+            // 0.3.5：四档底色的当前百分比（含主题关着时的内存值），
+            // 桌面验收时可直接对照滑块与界面。
+            surfaces: theme.surfacePercents(),
             layer: bg !== null && bg.isConnected,
             veilTop: cssVar('--remielle-veil-top'),
             veilMid: cssVar('--remielle-veil-mid'),

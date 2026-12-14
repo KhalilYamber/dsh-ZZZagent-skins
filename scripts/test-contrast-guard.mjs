@@ -14,7 +14,9 @@
      2. 在 theme.css 的**任意一个规则块**里插入一条中性静态色声明，护栏必须拒绝。
         做法是遍历生成文件里每一个 `{`（跳过注释里的），逐个注入，全部必须失败。
      3. 缺一条必需别名、或把 Tooltip 底改浅，护栏必须拒绝。
-     4. styles/theme.css 必须等于「拿当前 skin.css 重新生成一次」的结果。
+     4. 四档共享可读底必须保留可被滑块覆盖的 alpha 变量，且 token 块里
+        不许声明那四个 alpha 覆盖变量。
+     5. styles/theme.css 必须等于「拿当前 skin.css 重新生成一次」的结果。
         来源改了却忘了重新生成时，护栏查的是旧文件，修好的配色根本发不出去。
 
    用法：node scripts/test-contrast-guard.mjs
@@ -92,8 +94,9 @@ check(
   `漏掉 ${missed.length} 处，原文件行号：${missed.slice(0, 6).join(', ')}${missed.length > 6 ? ' …' : ''}`,
 );
 
-/* 3. 另外两类回归也必须拒绝。 */
-console.log('其他回归');const withoutAlias = base.replace(/^\s*--dsw-alias-card-fill:.*\n/m, '');
+/* 3. 其他回归也必须拒绝。 */
+console.log('其他回归');
+const withoutAlias = base.replace(/^\s*--dsw-alias-card-fill:.*\n/m, '');
 check('删掉必需别名 card-fill 被拒绝', runGuard(withoutAlias) !== 0);
 
 const lightTooltip = base.replace(/--dsw-alias-tooltip-bg:\s*[^;]+;/, '--dsw-alias-tooltip-bg: #F8F3F5;');
@@ -101,6 +104,37 @@ check('Tooltip 底改浅被拒绝', runGuard(lightTooltip) !== 0);
 
 const strayRule = `${base}\nhtml[data-remielle-dan] .stray { ${NEUTRAL_DECL} }\n`;
 check('文件末尾新增规则注入静态声明被拒绝', runGuard(strayRule) !== 0);
+
+/* 2026-12-12：亮底回归自身的负例。若这四条中任何一条能通过，
+   说明护栏在亮壁纸这件事上又瞎了。 */
+const transparentBase = base.replaceAll(
+  '--dsw-alias-bg-base: var(--remielle-surface-main);',
+  '--dsw-alias-bg-base: transparent;',
+);
+check('主区共享底色退回透明被拒绝', runGuard(transparentBase) !== 0);
+
+const dimTertiary = base.replace(/--dsw-alias-label-tertiary:\s*[^;]+;/g, '--dsw-alias-label-tertiary: #8997A7;');
+check('弱色退回旧值被拒绝', runGuard(dimTertiary) !== 0);
+
+const transparentInput = base.replace(/--dsw-specific-input-major:\s*[^;]+;/g, '--dsw-specific-input-major: transparent;');
+check('输入卡底过透被拒绝', runGuard(transparentInput) !== 0);
+
+const withoutSideSurface = base.replace(/--remielle-surface-side:\s*[^;]+;/g, '');
+check('删掉共享 side 底被拒绝', runGuard(withoutSideSurface) !== 0);
+
+/* 2026-12-14：四档 alpha 可调之后新增的两条。第一条若通过，滑块就改不动
+   对应底色；第二条若通过，body 下的菜单/弹窗会永远读 CSS 回退值。 */
+const solidSurface = base.replaceAll(
+  '--remielle-surface-main: rgba(8, 15, 28, var(--remielle-surface-main-alpha, 0.86));',
+  '--remielle-surface-main: rgba(8, 15, 28, 0.86);',
+);
+check('主区底色写死、无法被滑块覆盖被拒绝', runGuard(solidSurface) !== 0);
+
+const declaredAlpha = base.replaceAll(
+  '--remielle-surface-side: rgba(8, 15, 28, var(--remielle-surface-side-alpha, 0.78));',
+  '--remielle-surface-side: rgba(8, 15, 28, var(--remielle-surface-side-alpha, 0.78));\n  --remielle-surface-side-alpha: 0.78;',
+);
+check('在 token 块里声明 alpha 覆盖变量被拒绝', runGuard(declaredAlpha) !== 0);
 
 /* 4. 源与产物一致。 */
 const buildDir = mkdtempSync(join(tmpdir(), 'contrast-build-'));
@@ -130,4 +164,4 @@ if (failures.length) {
   console.log(`✗ ${failures.length} 项不符合预期：${failures.join('；')}`);
   process.exit(1);
 }
-console.log(`✓ 护栏按预期工作（基线 + ${positions.length} 处注入 + 3 类回归 + 源产物一致）`);
+console.log(`✓ 护栏按预期工作（基线 + ${positions.length} 处注入 + 9 类回归 + 源产物一致）`);

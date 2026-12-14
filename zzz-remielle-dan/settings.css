@@ -51,6 +51,15 @@
   background: var(--dsw-alias-settings-card-fill);
 }
 
+/* 卡内标题：底色不透明度卡用（同一张卡里的行名仍是 .remielle-set-k） */
+.remielle-set-card-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
 /* 卡内一行：左文本列 + 右侧控件 */
 .remielle-set-row {
   display: flex;
@@ -106,6 +115,63 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 底色不透明度：四行原生 range。拖动、方向键、触控都交给浏览器，
+   这里只排位置、给滑块自己的强调色，并与右侧百分比对齐。 */
+.remielle-set-row-slider {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.remielle-set-row-slider > .remielle-set-text {
+  flex: 1 1 160px;
+}
+
+.remielle-set-range-wrap {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.remielle-set-surface-preview {
+  box-sizing: border-box;
+  flex: 0 0 72px;
+  height: 32px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background:
+    linear-gradient(to right, transparent 40%, var(--remielle-set-preview-surface) 40%),
+    var(--remielle-set-preview-image) center / cover no-repeat;
+}
+
+.remielle-set-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--dsw-alias-state-business-primary);
+  cursor: pointer;
+}
+
+.remielle-set-range:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.remielle-set-pct {
+  flex: none;
+  min-width: 40px;
+  text-align: right;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.remielle-set-card-actions {
+  justify-content: flex-end;
 }
 
 /* 按钮：官方 36px 胶囊。主按钮填 button-primary，次按钮只描边。 */
