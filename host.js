@@ -1,14 +1,17 @@
 // Remielle Dan theme — 宿主半边。
 //
-// 两件事：
+// 三件事：
 //   1. 把浏览器半边要用的静态资产用稳定的 HTTP 路由发出去；
 //   2. 接住设置页「换壁纸」这个动作：收图、落盘、再发出去。
+//   3. 接住设置页「停用插件」这个动作：交给 DSH 自己的插件管理器执行，
+//      不靠本插件另造一套停用状态。
 //
 // 路由：
 //   /remielle-dan/theme.css     运行时样式（由 skin.css 的 :root 块 + patches.css 合成）
-//   /remielle-dan/settings.css  设置页分区样式（常驻，不随主题开关卸载）
+//   /remielle-dan/settings.css  设置页分区样式（插件启用期间常驻）
 //   /remielle-dan/art.jpg       当前壁纸（用户图优先，没有就是默认插画）
 //   /remielle-dan/wallpaper     GET 读状态 / POST 换图 / DELETE 恢复默认
+//   /remielle-dan/disable       POST 停用 dsh-remielle-dan 整个插件（经 DSH pluginManager）
 //   /remielle-dan/report        前端自报，写 .client-report.log
 //
 // 静态资产路径相对本文件解析，所以仓库放在哪都能跑，不用改常量。
@@ -44,6 +47,10 @@ const THEME_PATH = '/remielle-dan/theme.css';
 const SETTINGS_CSS_PATH = '/remielle-dan/settings.css';
 const ART_PATH = '/remielle-dan/art.jpg';
 const WALLPAPER_PATH = '/remielle-dan/wallpaper';
+const DISABLE_PATH = '/remielle-dan/disable';
+// 本包在 cordis.patch.yml 里插入的条目 id 与模块名。查找自己的运行条目时只认这两个。
+const SELF_PATCH_ID = 'remielle-dan-theme';
+const SELF_PACKAGE = 'dsh-remielle-dan';
 
 // 默认插画。路径名 art.jpg 是 0.1.0 留下的历史，现在它也可能吐 PNG / WebP，
 // 真实类型一律以 Content-Type 为准，别拿扩展名推断。
@@ -299,9 +306,9 @@ export default {
       }
     });
 
-    // 2) 设置页分区的样式。**不随主题开关卸载**：关闭态下 theme.css 被整个摘掉，
-    //    这一栏仍要有卡片与排版。它只选择 .remielle-set*，不碰宿主全局，
-    //    所以关闭态整页仍是原生外观。源文件直发，不走生成脚本（它不用 skin.css 的 token）。
+    // 2) 设置页分区的样式。0.4.0 起它和 theme.css 同在一份插件生命周期里：插件停用
+    //    时模块整体卸载，由 client 的销毁函数摘掉 <link>。它只选择 .remielle-set*，
+    //    不碰宿主全局，所以停用后整页回到原生外观。源文件直发，不走生成脚本。
     addRoute(SETTINGS_CSS_PATH, async (req, res) => {
       try {
         const bytes = await readFile(join(here, 'zzz-remielle-dan', 'settings.css'));
@@ -476,6 +483,104 @@ export default {
         console.error('[remielle-dan] 壁纸路由失败：', e);
         try {
           sendJson(res, 500, { error: '壁纸处理失败' });
+        } catch (e2) {
+          /* 响应可能已经发出，不能再写 */
+        }
+      }
+    });
+
+    // 5) 停用整个插件。走 DSH 宿主自己的插件管理器（pluginManager），与插件市场
+    //    那一行开关读写的同一份 profile 状态；不再有「只摘外观、插件仍运行」的
+    //    第二种关闭。宿主没有暴露这套服务时如实报错，不偷偷降级成软关。
+    addRoute(DISABLE_PATH, async (req, res) => {
+      const method = String(req.method || 'GET').toUpperCase();
+      if (method !== 'POST') {
+        res.writeHead(405, {
+          Allow: 'POST',
+          'Content-Type': 'text/plain; charset=utf-8',
+        });
+        res.end('method not allowed');
+        return;
+      }
+      try {
+        const manager = typeof ctx.get === 'function' ? ctx.get('pluginManager') : ctx.pluginManager;
+        if (
+          manager === null || manager === undefined ||
+          typeof manager.listPlugins !== 'function' ||
+          typeof manager.setPluginEnabled !== 'function'
+        ) {
+          sendJson(res, 503, {
+            ok: false,
+            error: '当前 DSH 没有提供插件管理接口；请到插件市场关闭 dsh-remielle-dan。',
+          });
+          return;
+        }
+        const rows = await manager.listPlugins();
+        const candidates = (Array.isArray(rows) ? rows : []).filter((row) => row !== null && typeof row === 'object' && (
+          row.patchId === SELF_PATCH_ID || row.entryId === SELF_PATCH_ID ||
+          row.moduleName === SELF_PACKAGE
+        ));
+        const row = candidates.find((item) => item.patchId === SELF_PATCH_ID)
+          ?? candidates.find((item) => item.entryId === SELF_PATCH_ID)
+          ?? (candidates.length === 1 ? candidates[0] : null);
+        if (row === null) {
+          sendJson(res, 503, {
+            ok: false,
+            error: '插件管理器里找不到 dsh-remielle-dan 的运行条目；请到插件市场关闭它。',
+          });
+          return;
+        }
+        if (typeof row.readOnlyReason === 'string' && row.readOnlyReason.length > 0) {
+          sendJson(res, 409, {
+            ok: false,
+            error: `DSH 不允许从插件内停用这一条目（${row.readOnlyReason}）；请到插件市场关闭它。`,
+          });
+          return;
+        }
+        const result = await manager.setPluginEnabled(row.entryId, false);
+        if (result !== null && typeof result === 'object' && result.error !== undefined) {
+          const detail = typeof result.error === 'string'
+            ? result.error
+            : (result.error && (result.error.message || result.error.code)) || '未知错误';
+          sendJson(res, 502, {
+            ok: false,
+            application: result.application || 'failed',
+            error: `DSH 拒绝停用：${detail}`,
+          });
+          return;
+        }
+        const application = result && result.application;
+        if (application === 'applied' || application === 'restart-required') {
+          sendJson(res, 200, {
+            ok: true,
+            application,
+            changed: !!(result && result.changed),
+            message: application === 'restart-required'
+              ? '停用已保存，重启 DSH 后生效。'
+              : '插件已停用。',
+          });
+          return;
+        }
+        if (application === 'overridden') {
+          sendJson(res, 409, {
+            ok: false,
+            application,
+            error: '停用被更高优先级的配置覆盖，插件仍在运行；请到插件市场检查它的开关。',
+          });
+          return;
+        }
+        sendJson(res, 502, {
+          ok: false,
+          application: application || 'unknown',
+          error: `DSH 未能停用插件（${application || '无结果'}）。`,
+        });
+      } catch (e) {
+        console.error('[remielle-dan] 停用插件失败：', e);
+        try {
+          sendJson(res, 500, {
+            ok: false,
+            error: `停用插件时出错：${e && e.message ? e.message : String(e)}`,
+          });
         } catch (e2) {
           /* 响应可能已经发出，不能再写 */
         }

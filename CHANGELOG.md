@@ -4,6 +4,43 @@
 已发布过 `0.1.6`，此后按语义化版本递进：改视觉/修 bug 走 `0.1.x`，
 新增能力走 `0.2.x`，破坏性变更走 `0.x.0` 并在此说明。
 
+## [0.4.0] — 2026-12-20
+
+### 单一关闭：停用整个插件
+
+0.2.0–0.3.x 的「关闭主题外观」是一套浏览器本地软开关：只摘外观四件，插件本体与设置分区仍在运行，
+桌面端与浏览器端各存一份状态。0.4.0 把它退役，只保留一种关闭语义：插件启用期间外观完整生效，
+要关就连插件一起停用。
+
+- 设置页顶部按钮改为「停用 Remielle Dan 插件」，状态文案改为「插件状态 · 运行中（Remielle Dan）」。
+  旧「关闭 / 开启主题外观」文案与 `aria-pressed` 切换态移除。
+- `host.js` 新增 `POST /remielle-dan/disable`：用 `ctx.get('pluginManager')` 的 `listPlugins()` 找到
+  本插件条目（优先 `patchId === 'remielle-dan-theme'`），调用 `setPluginEnabled(entryId, false)`。
+  与插件市场拨灭 `dsh-remielle-dan` 读写同一份宿主 profile 状态。
+- 路由按宿主回执回应：`applied` / `restart-required` 返回 200 并带提示，`overridden` 返回 409，
+  `failed` / `cancelled` / `result.error` 返回 502；没有 `pluginManager` 返回 503，只读条目不调用
+  并返回 409；非 POST 返回 405。不会把失败或「仅保存」伪装成已停用。
+- `client.js` 删除 `remielle-dan:enabled` 的读取、写回与 `storage` 同步，删除运行时
+  `enabled` / `setEnabled` / `isEnabled`。构造 runtime 即 `attach()`，壁纸、底色、当前值卡与拖放
+  随插件启用常驻。旧键 `remielle-dan:enabled` 在启动时只清不读，避免残留 `'0'` 在重新启用后压暗主题。
+- 点击后的界面回执：请求中按钮锁为「正在停用…」；`applied` 后等待 DSH HMR 卸载整个插件，
+  不自行摘外观；失败 / 网络异常 / 被覆盖显示原因并恢复按钮；`restart-required` 明示重启后生效。
+  提示写明停用后外观、壁纸和设置页一起消失，以后到插件市场「已安装」重新开启 `dsh-remielle-dan`。
+- 插件停用/卸载时，`theme.dispose()` 与 `settings.css` 的 `ctx.effect` 清理把四件外观、
+  四档 alpha 覆盖和分区样式表全部摘掉。已保存的自定义壁纸与 `remielle-dan:surface-*` 保留，
+  重新启用后恢复。
+- 自报移除 `themeEnabled`；`BUILD_TAG` 与 `package.json` 版本同步为 0.4.0。
+- 冒烟：宿主 32 → 40 项，新增 `/disable` 的 405/503/200/409/502 与条目选择、只读保护；
+  客户端 74 → 82 项，新增旧键作废、按钮文案与 POST 请求、失败/重启/网络错/已生效四种回执、
+  卸载时 `settings.css` 一并清理、重新启用后恢复保存值。配色护栏 25 组与自测保持通过。
+- 文档同步：README、ARCHITECTURE 第三/六/七/九/十/十一/十二节、AGENTS 布局/边界/耦合/验证、
+  进度日志与功能清单。
+
+### 已知边界
+
+- 真机上从设置页停用再回插件市场开启的完整两向闭环尚未人工确认；代码与冒烟已通过。
+- 没有「只暂停外观、插件仍运行」的快捷档；想要原生外观只能停用整个插件。
+
 ## [未发布] — 2026-12-14
 
 本轮先修「壁纸看得见」与「字读得清」被同一个透明 token 绑死的问题；

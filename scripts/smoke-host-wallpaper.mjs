@@ -1,4 +1,5 @@
-// 宿主半边冒烟：假 webServer + 真 HTTP，把 /remielle-dan/wallpaper 与 art.jpg 走一遍。
+// 宿主半边冒烟：假 webServer + 真 HTTP，把 /remielle-dan/wallpaper、art.jpg
+// 与停用路由 /remielle-dan/disable 走一遍。
 // 落盘指向临时 DSH_HOME，不碰用户真实数据目录。
 //
 // 用法：node scripts/smoke-host-wallpaper.mjs
@@ -25,6 +26,7 @@ const check = (name, ok, extra) => {
 };
 
 const routes = new Map();
+let fakeManager = null;
 const ctx = {
   webServer: {
     register(spec) {
@@ -37,13 +39,16 @@ const ctx = {
     fn();
   },
   loader: null,
+  get(name) {
+    return name === 'pluginManager' ? fakeManager : undefined;
+  },
 };
 
 const mod = await import(pathToFileURL(join(REPO, 'host.js')).href);
 mod.default.apply(ctx);
 
 console.log(`routes = ${[...routes.keys()].join(', ')}`);
-check('五条路由都注册上了', routes.size === 5, routes.size);
+check('六条路由都注册上了', routes.size === 6, routes.size);
 
 const server = createServer((req, res) => {
   const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -153,6 +158,82 @@ try {
   // 11) 405
   r = await fetch(`${base}/wallpaper`, { method: 'PATCH' });
   check('未支持方法 -> 405', r.status === 405, r.status);
+
+  // 12) 停用整个插件：只走 DSH pluginManager，不偷偷降级成软关
+  r = await fetch(`${base}/disable`);
+  check('GET disable -> 405', r.status === 405, r.status);
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    '无 pluginManager -> 503 且如实报错',
+    r.status === 503 && m.ok === false && /插件管理/.test(String(m.error || '')),
+    `${r.status} ${JSON.stringify(m)}`,
+  );
+
+  const calls = [];
+  let managerResult = { changed: true, application: 'applied' };
+  let managerRows = [
+    { entryId: 'include:other', patchId: 'other', moduleName: 'other-plugin', enabled: true },
+    { entryId: 'include:remielle-dan-theme', patchId: 'remielle-dan-theme', moduleName: 'dsh-remielle-dan', enabled: true },
+  ];
+  fakeManager = {
+    async listPlugins() { return managerRows; },
+    async setPluginEnabled(id, enabled) {
+      calls.push({ id, enabled });
+      return managerResult;
+    },
+  };
+
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    'POST disable -> 200 applied',
+    r.status === 200 && m.ok === true && m.application === 'applied',
+    `${r.status} ${JSON.stringify(m)}`,
+  );
+  check(
+    '只停用本插件条目，enabled=false',
+    calls.length === 1 && calls[0].id === 'include:remielle-dan-theme' && calls[0].enabled === false,
+    JSON.stringify(calls),
+  );
+
+  managerResult = { changed: false, application: 'restart-required' };
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    '仅保存未生效时如实说需要重启',
+    r.status === 200 && m.ok === true && m.application === 'restart-required' && /重启/.test(String(m.message || '')),
+    `${r.status} ${JSON.stringify(m)}`,
+  );
+
+  managerResult = { changed: false, application: 'overridden' };
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    '被更高优先级覆盖 -> 409',
+    r.status === 409 && m.ok === false && m.application === 'overridden',
+    `${r.status} ${JSON.stringify(m)}`,
+  );
+
+  managerResult = { changed: false, application: 'failed', error: { message: '目标插件受保护' } };
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    'pluginManager 返回 error -> 502 且带原因',
+    r.status === 502 && m.ok === false && /目标插件受保护/.test(String(m.error || '')),
+    `${r.status} ${JSON.stringify(m)}`,
+  );
+
+  managerRows = [{ entryId: 'include:x', moduleName: 'dsh-remielle-dan', readOnlyReason: 'unaddressable' }];
+  managerResult = { changed: true, application: 'applied' };
+  calls.length = 0;
+  r = await fetch(`${base}/disable`, { method: 'POST' });
+  m = await r.json();
+  check(
+    '只读 / 找不到可管理条目 -> 409 且不调用 setPluginEnabled',
+    r.status === 409 && m.ok === false && /unaddressable/.test(String(m.error || '')) && calls.length === 0,
+    `${r.status} ${JSON.stringify(m)} calls=${JSON.stringify(calls)}`,
+  );
 } finally {
   await new Promise((resolve) => server.close(resolve));
   await rm(home, { recursive: true, force: true });

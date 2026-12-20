@@ -1,18 +1,19 @@
 // Remielle Dan theme — 浏览器半边。
 //
 // 接入方式：package.json 的 dsh.client 声明 + 本文件作为 ./client 导出，
-// 由客户模块系统装载。装载即生效（immediately: true），没有"试穿/应用"这一步；
-// 想要「脱下来」用设置页那个开关（0.2.0 起）。
+// 由客户模块系统装载。装载即生效（immediately: true），没有"试穿/应用"这一步。
+// 0.4.0 起只有一种关闭：停用整个插件。设置页按钮请宿主经 DSH pluginManager 执行，
+// 与插件市场那一行开关同一份状态；本文件不再保存「外观开/关」。
 //
-// 三件事（「开启」状态下）：
+// 三件事（插件启用期间始终成立）：
 //   1. 在 <html> 上打 data-remielle-dan，作为全部样式的总开关；
 //   2. 挂一张样式表 /remielle-dan/theme.css（token 重映射 + 玻璃质感）；
 //   3. 铺一层背景：固定定位的 -1 层，图 + 可读性遮罩。
-// 另加一处：向官方设置页注册「Remielle Dan」分区。0.2.0 起那栏有一个真开关，
-// 能即时卸掉/装回上面三件——不必禁用插件，也不必重启 DSH。
+// 另加一处：向官方设置页注册「Remielle Dan」分区。0.4.0 起顶部按钮停用整个插件；
+// 插件被宿主卸载时下面的销毁函数撤掉注入物，界面干净回到原生。
 //
 // 每个副作用都通过 ctx.effect 注册销毁函数：禁用插件后页面能干净回到原生外观。
-// 「关」的时候这三件必须一起摘（见 createThemeRuntime 的注释与 ARCHITECTURE.md 第十节）。
+// 卸下时三件必须一起摘（见 createThemeRuntime 的注释与 ARCHITECTURE.md 第十节）。
 window.__ModuleLoader__.load({
   id: 'dsh-remielle-dan',
   factory: (require) => {
@@ -25,17 +26,17 @@ window.__ModuleLoader__.load({
     const inject = ['slots'];
     const ATTR = 'data-remielle-dan';
     const CSS_URL = '/remielle-dan/theme.css';
-    // 0.3.1：设置页分区的样式，**常驻**——不随主题开关卸载，挂载见 apply()。
+    // 0.3.1：设置页分区的样式，随插件生命周期常驻；停用插件时由销毁函数摘掉。
     const SETTINGS_CSS_URL = '/remielle-dan/settings.css';
     const ART_URL = '/remielle-dan/art.jpg';
     const REPORT_URL = '/remielle-dan/report';
     // 0.3.0：壁纸状态与换图。GET 读、POST 换、DELETE 恢复默认（见 host.js）。
     const WALLPAPER_URL = '/remielle-dan/wallpaper';
-    // 运行时开关的存盘点。值只有 '1' / '0'，缺省按「开」。
-    // 为什么用 localStorage：要求是「点完立刻生效」，而禁用插件要重启、
-    // configForms 的配置也在宿主侧，都满足不了即时；本插件 0.1.6 之前的浮窗
-    // 就用过 localStorage，属既有做法，不引入新依赖。
-    const STORE_KEY = 'remielle-dan:enabled';
+    // 0.4.0：停用整个插件的唯一入口。交给宿主插件管理器，与插件市场同源。
+    const DISABLE_URL = '/remielle-dan/disable';
+    // 0.2.0–0.3.x 的本地软开关键。0.4.0 起不再读取，只在启动时清掉旧值：
+    // 否则以前点过「关闭主题外观」的界面在插件真正重新启用后仍会被旧值压暗。
+    const LEGACY_STORE_KEY = 'remielle-dan:enabled';
     // 壁纸的跨窗口信标：存最近一次的 updatedAt。别的窗口改了壁纸，这个窗口
     // 靠它收到 storage 事件，再去问一次宿主「现在是谁」。值本身不作判断依据。
     const WALLPAPER_KEY = 'remielle-dan:wallpaper';
@@ -80,7 +81,7 @@ window.__ModuleLoader__.load({
     const SURFACE_BY_STORE_KEY = new Map(SURFACE_GROUPS.map((group) => [group.storeKey, group]));
     const SURFACE_BY_KEY = new Map(SURFACE_GROUPS.map((group) => [group.key, group]));
     // 改动这个标记，就能在 .client-report.log 里认出「页面跑的是哪一版」。
-    const BUILD_TAG = '0.3.5';
+    const BUILD_TAG = '0.4.0';
 
     // 背景层：遮罩在上、图在下（CSS 多重背景，写在前的在上层）。
     //
@@ -116,8 +117,8 @@ html[${ATTR}] body {
 }
 `;
 
-    // ── 运行时开关（0.2.0）─────────────────────────────────────────────────
-    // 「关掉主题外观」= 把下面四件一起摘掉，一件都不能少：
+    // ── 外观运行时（0.2.0 起；0.4.0 起只在插件卸载时拆卸）──────────────────
+    // 插件卸下时要下面四件一起摘掉，一件都不能少：
     //   1. <html data-remielle-dan>              token 块与气泡变量的作用域
     //   2. <link href=/remielle-dan/theme.css>   token + patches（patches 是全局的）
     //   3. <style> BASE_CSS                      把 html/body 的底色强制透明
@@ -125,14 +126,6 @@ html[${ATTR}] body {
     // 少摘一件都会「半脱」：只摘 1 → patches 还在（气泡、红字、紫描边都不退）；
     // 只摘 2 → 3 仍在，整页透底；只摘 4 → 3 强制透明却无处可画。
     // 所以四件同进同退，不允许只摘一部分。
-    const readStoredEnabled = () => {
-      try {
-        return window.localStorage.getItem(STORE_KEY) !== '0';
-      } catch (e) {
-        return true; // 读不到（隐私模式、配额、被禁用）就当「开」，与旧版行为一致
-      }
-    };
-
     // 0–100 的整数百分比；0 与 100 都是合法值。字符串与数字都收，
     // 其余（小数、负数、空串、非数字、越界）按「无效」处理，由调用方回退。
     const parseSurfacePct = (raw, fallback) => {
@@ -153,18 +146,17 @@ html[${ATTR}] body {
       }
     };
 
-    const createThemeRuntime = (initialEnabled) => {
-      let enabled = false;
+    const createThemeRuntime = () => {
       let attached = false;
       let link = null;
       let base = null;
       let bg = null;
       // 0.3.0：当前图源，形如 url("/remielle-dan/art.jpg?v=123")。空串 = 用
-      // BASE_CSS 里的默认插画。必须记在闭包里：关掉主题时 bg 被移除，它身上
-      // 的 inline style 跟着没了，重新打开时要靠这个变量把用户那张图复原。
+      // BASE_CSS 里的默认插画。必须记在闭包里：背景层被拆时它身上的 inline
+      // style 跟着没了；若同一运行时再 attach，要靠这个变量把用户那张图复原。
       let bgImage = '';
-      // 0.3.5：四档底色 alpha 的当前值，按组从存储恢复。它必须独立于 attached
-      // 存在：主题关着时也要记住值，重新打开时 attach() 才能一次补上。
+      // 0.3.5：四档底色 alpha 的当前值，按组从存储恢复。它在 attach() 写第一遍
+      // 之前就已备好，dispose 也不清它。
       const surfacePct = new Map(
         SURFACE_GROUPS.map((group) => [group.key, readStoredSurfacePct(group)]),
       );
@@ -202,8 +194,8 @@ html[${ATTR}] body {
         for (const group of SURFACE_GROUPS) style.removeProperty(group.alphaVar);
       };
 
-      // 把 bgImage 落到背景层上。bg 不存在（主题关着）时只记住值、等 attach
-      // 补上——所以关闭态下收到跨窗口的换图消息也不会丢。
+      // 把 bgImage 落到背景层上。bg 不存在（尚未 attach 或已 dispose）时只记住
+      // 值、等 attach 补上，所以极端时序下收到跨窗口的换图消息也不会丢。
       const applyBgImage = () => {
         if (bg === null) return;
         if (bgImage === '') bg.style.removeProperty('--remielle-bg-image');
@@ -243,11 +235,10 @@ html[${ATTR}] body {
         bg.id = 'remielle-dan-bg';
         bg.setAttribute('aria-hidden', 'true');
         document.body.appendChild(bg);
-        // 新建的 div 不带 inline style，必须在这里补一次。0.2.1 之前没有这句
-        // 没关系；有了可换壁纸之后漏掉它，就会「关掉主题再开，壁纸回到默认
-        // 插画」——这是本功能最容易漏的一处。
+        // 新建的 div 不带 inline style，必须在这里补一次；漏掉它，用户换过的
+        // 壁纸就会回落成默认插画。这是本功能最容易漏的一处。
         applyBgImage();
-        // 0.3.5：主题打开时把已保存的四档 alpha 一次补上，包含「关掉再开」。
+        // 0.3.5：把已保存的四档 alpha 一次补上。
         applySurfacePct();
       };
 
@@ -270,15 +261,10 @@ html[${ATTR}] body {
         }
       };
 
-      // 启动时按存储值决定建不建。关闭态「根本不创建」而不是「创建后隐藏」：
-      // 省一次请求，重启时也不会先闪一下主题再消失。这一步不写存储。
-      if (initialEnabled === true) {
-        enabled = true;
-        attach();
-      }
+      // 插件被启用一次，就完整穿一次主题；不再有「插件活着、外观关着」的中间态。
+      attach();
 
       return {
-        isEnabled: () => enabled,
         bg: () => bg,
         bgImage: () => bgImage,
         // 0.3.0：换壁纸。只改外观层，**不 emit**——设置页那行 UI 状态由组件
@@ -328,21 +314,6 @@ html[${ATTR}] body {
           listeners.add(fn);
           return () => { listeners.delete(fn); };
         },
-        // persist=false 用于跨窗口同步：那边已经写过存储了，这边只跟状态、不回写。
-        setEnabled(next, persist) {
-          const want = next === true;
-          if (want === enabled) return;
-          enabled = want;
-          if (want) attach(); else detach();
-          if (persist !== false) {
-            try {
-              window.localStorage.setItem(STORE_KEY, want ? '1' : '0');
-            } catch (e) {
-              /* 存不住：只影响下次启动，本次照常 */
-            }
-          }
-          emit();
-        },
         dispose() {
           detach();
           listeners.clear();
@@ -350,11 +321,12 @@ html[${ATTR}] body {
       };
     };
 
-    // ── 设置页分区（0.1.7 起，0.2.0 加开关）───────────────────────────────
+    // ── 设置页分区（0.1.7 起，0.2.0 加过外观开关，0.4.0 起只停用整个插件）──
     // 0.1.7 起气泡透明度不再有独立浮窗（0.2.1 从 55% 调到 62%，写在 patches.css 的
     // --remielle-bubble-alpha；2026-12-14 起板内气泡由消息板规则按 side 滑块派生），
     // 原来那个右下角浮窗整套删除，改向官方设置页注册一个分区；0.2.0 在那栏顶部
-    // 装了主题开关，0.3.5 起把底色不透明度做成四行滑块。
+    // 0.2.0 曾在这里装外观软开关；0.4.0 起顶部按钮改为停用整个插件，0.3.5 起
+    // 把底色不透明度做成四行滑块。
     //
     // 契约来自本机已在工作的 yammory-system 插件（同版本 DSH，非猜测）：
     //   ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -528,23 +500,26 @@ html[${ATTR}] body {
           h('span', { className: 'remielle-set-k' }, name)),
         h('span', { className: 'remielle-set-value' }, value));
 
-      /** 设置页分区组件。0.3.0 起：主题开关 → 壁纸 → 只读当前值（现只剩输入文字颜色）；
-          0.3.5 起在壁纸下面加「底色不透明度」四行滑块。 */
+      /** 设置页分区组件。0.4.0 起：插件状态（停用整个插件）→ 壁纸 → 底色不透明度 → 当前值。
+          外观不再有独立开/关：插件在运行，这些卡就都在；停用由宿主执行。 */
       function RemielleSection() {
-        const [enabled, setEnabled] = useState(() => theme.isEnabled());
         // 壁纸的 UI 状态全部住在这里。runtime 只管背景层，不存 meta。
         const [wallpaper, setWallpaper] = useState(null);
         const [busy, setBusy] = useState(false);
         const [dragging, setDragging] = useState(false);
         const [wallError, setWallError] = useState('');
         const [wallNote, setWallNote] = useState('');
+        // 停用整个插件：这是唯一会离开原地的动作。成功后 DSH 的 HMR 会把本插件
+        // 连同这个分区一起卸下；若宿主只能落盘、要重启才生效，就把提示摆在这里。
+        const [disableBusy, setDisableBusy] = useState(false);
+        const [disableNote, setDisableNote] = useState('');
+        const [disableError, setDisableError] = useState('');
         // 四档 alpha 的 UI 镜像。值本身由 runtime 持有（它同时负责写 <html>
         // 的内联覆盖），这里只跟着它的订阅重渲染，避免出现第二个来源。
         const [surfacePct, setSurfacePct] = useState(() => theme.surfacePercents());
 
-        // 订阅运行时的状态：按钮自己点、另一个窗口改、将来别处改，标签都跟着走。
+        // 订阅运行时的状态：滑块自己拖、另一个窗口改，百分比都跟着走。
         useEffect(() => theme.subscribe(() => {
-          setEnabled(theme.isEnabled());
           setSurfacePct(theme.surfacePercents());
         }), []);
 
@@ -649,8 +624,36 @@ html[${ATTR}] body {
           }
         };
 
-        // 关闭态不显示「当前值」行（见下面的 valuesCard）：它是现读计算样式拿的，
-        // 主题一关就退到兜底值，显示出来就是错数字。
+        const disablePlugin = async () => {
+          if (disableBusy) return;
+          setDisableError('');
+          setDisableNote('');
+          setDisableBusy(true);
+          try {
+            const res = await fetch(DISABLE_URL, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: '{}',
+            });
+            let body = null;
+            try { body = await res.json(); } catch (e) { body = null; }
+            if (!res.ok || body === null || body.ok !== true) {
+              setDisableError((body && body.error) || `服务端返回 ${res.status}`);
+              setDisableBusy(false);
+              return;
+            }
+            if (body.application === 'restart-required') {
+              setDisableNote(body.message || '停用已保存，重启 DSH 后生效。');
+              setDisableBusy(false);
+              return;
+            }
+            // 已生效：DSH 会随即卸载本插件；这里只留一句给卸载尚未完成的那一瞬。
+            setDisableNote(body.message || '插件已停用。');
+          } catch (e) {
+            setDisableError(`停用请求失败：${e && e.message ? e.message : String(e)}`);
+            setDisableBusy(false);
+          }
+        };
 
         const currentText = wallpaper === null
           ? '读取中…'
@@ -660,20 +663,21 @@ html[${ATTR}] body {
             }${wallpaper.bytes ? ` · ${formatBytes(wallpaper.bytes)}` : ''}`
             : '默认插画';
 
-        // ── 三张卡片：主题外观 / 壁纸 / 当前值（排版规范在 settings.css）──
+        // ── 四组卡片：插件状态 / 壁纸 / 底色不透明度 / 当前值（排版规范在 settings.css）──
         const themeCard = card('theme', [
           line(
             'theme-row',
-            '主题外观',
-            enabled ? '已开启（Remielle Dan）' : '已关闭（DSH 原生）',
+            '插件状态',
+            '运行中（Remielle Dan）',
             h('div', { key: 'theme-actions', className: 'remielle-set-actions' },
               h('button', {
-                key: 'toggle',
+                key: 'disable-plugin',
                 className: 'remielle-set-btn is-primary',
                 type: 'button',
-                'aria-pressed': enabled,
-                onClick: () => theme.setEnabled(!theme.isEnabled()),
-              }, enabled ? '关闭主题外观' : '开启主题外观'),
+                'data-action': 'disable-plugin',
+                disabled: disableBusy,
+                onClick: disablePlugin,
+              }, disableBusy ? '正在停用…' : '停用 Remielle Dan 插件'),
               h('button', {
                 key: 'export',
                 className: 'remielle-set-btn',
@@ -682,49 +686,50 @@ html[${ATTR}] body {
               }, '导出配置')),
           ),
           h('p', { key: 'theme-hint', className: 'remielle-set-hint' },
-            '这个选择记在当前界面的浏览器存储里（桌面端与浏览器端各存一份）；关掉只摘外观，不卸载插件。'),
+            '停用会关闭整个插件：主题外观、壁纸与这个设置页一起消失。以后到插件市场的「已安装」里重新开启 dsh-remielle-dan；已保存的壁纸与底色数值不会丢。'),
+          disableError
+            ? h('p', { key: 'disable-err', className: 'remielle-set-error' }, `失败：${disableError}`)
+            : null,
+          disableNote
+            ? h('p', { key: 'disable-note', className: 'remielle-set-hint' }, disableNote)
+            : null,
         ]);
 
-        // 关闭态下壁纸层根本不存在，所以右侧控件整列不渲染，只留一句状态说明：
-        // 点了没反应，比没有按钮更像坏了。
+        // 插件在运行，壁纸层就在，右侧控件整列常驻。
         const wallpaperCard = card('wall', [
           line(
             'wall-row',
             '壁纸',
-            enabled ? currentText : '先开启主题外观才能更换壁纸。',
-            enabled
-              ? h('div', { key: 'wall-actions', className: 'remielle-set-actions' },
-                h('label', {
-                  key: 'wall-pick',
-                  className: 'remielle-set-file',
-                  'data-busy': busy ? 'true' : 'false',
-                },
-                  busy ? '正在应用…' : '选择壁纸…',
-                  // 不用 useRef：宿主 React 是否暴露它未经验证；label 的隐式
-                  // 激活就够，input 用 display:none 藏起来（样式在 settings.css）。
-                  h('input', {
-                    type: 'file',
-                    accept: 'image/*',
-                    onChange: (ev) => {
-                      const picked = ev.target.files && ev.target.files[0];
-                      // 清空，否则同一个文件选第二次不触发 change
-                      ev.target.value = '';
-                      applyFile(picked);
-                    },
-                  })),
-                h('button', {
-                  key: 'wall-reset',
-                  className: 'remielle-set-btn',
-                  type: 'button',
-                  disabled: busy || wallpaper === null || !wallpaper.custom,
-                  onClick: resetWallpaper,
-                }, '恢复默认壁纸'))
-              : null,
+            currentText,
+            h('div', { key: 'wall-actions', className: 'remielle-set-actions' },
+              h('label', {
+                key: 'wall-pick',
+                className: 'remielle-set-file',
+                'data-busy': busy ? 'true' : 'false',
+              },
+                busy ? '正在应用…' : '选择壁纸…',
+                // 不用 useRef：宿主 React 是否暴露它未经验证；label 的隐式
+                // 激活就够，input 用 display:none 藏起来（样式在 settings.css）。
+                h('input', {
+                  type: 'file',
+                  accept: 'image/*',
+                  onChange: (ev) => {
+                    const picked = ev.target.files && ev.target.files[0];
+                    // 清空，否则同一个文件选第二次不触发 change
+                    ev.target.value = '';
+                    applyFile(picked);
+                  },
+                })),
+              h('button', {
+                key: 'wall-reset',
+                className: 'remielle-set-btn',
+                type: 'button',
+                disabled: busy || wallpaper === null || !wallpaper.custom,
+                onClick: resetWallpaper,
+              }, '恢复默认壁纸')),
           ),
-          enabled
-            ? h('p', { key: 'wall-hint', className: 'remielle-set-hint' },
-              `换上的图存在 ${wallpaper && wallpaper.dir ? wallpaper.dir : 'DSH 数据目录'}。超过 2560 像素的图会自动缩小。也可以把图拖进这一块。`)
-            : null,
+          h('p', { key: 'wall-hint', className: 'remielle-set-hint' },
+            `换上的图存在 ${wallpaper && wallpaper.dir ? wallpaper.dir : 'DSH 数据目录'}。超过 2560 像素的图会自动缩小。也可以把图拖进这一块。`),
           wallError
             ? h('p', { key: 'wall-err', className: 'remielle-set-error' }, `失败：${wallError}`)
             : null,
@@ -733,67 +738,62 @@ html[${ATTR}] body {
             : null,
         ]);
 
-        const valuesCard = enabled
-          ? card('values', [
-            valueLine('v-input', '输入文字颜色', liveInputColor()),
-          ])
-          : null;
+        const valuesCard = card('values', [
+          valueLine('v-input', '输入文字颜色', liveInputColor()),
+        ]);
 
         // 设置窗会盖住背后的页面，预览直接把同一档底色叠到当前壁纸上。
         const previewImage = wallpaper === null
           ? theme.bgImage() || urlOf(ART_URL)
           : urlOf(wallpaper.custom && wallpaper.src ? wallpaper.src : ART_URL);
-        const surfaceCard = enabled
-          ? card('surfaces', [
-            h('h3', { key: 'surface-title', className: 'remielle-set-card-title' }, '底色不透明度'),
-            ...SURFACE_GROUPS.map((group) => h('div', {
-              key: group.key,
-              className: 'remielle-set-row remielle-set-row-slider',
-            },
-              h('div', { className: 'remielle-set-text' },
-                h('label', {
-                  className: 'remielle-set-k',
-                  htmlFor: `remielle-surface-${group.key}`,
-                }, group.label),
-                group.note ? h('span', { className: 'remielle-set-v' }, group.note) : null),
-              h('div', { className: 'remielle-set-range-wrap' },
-                h('span', {
-                  className: 'remielle-set-surface-preview',
-                  'aria-hidden': true,
-                  style: {
-                    '--remielle-set-preview-image': previewImage,
-                    '--remielle-set-preview-surface': `var(--remielle-surface-${group.key})`,
-                  },
-                }),
-                h('input', {
-                  id: `remielle-surface-${group.key}`,
-                  className: 'remielle-set-range',
-                  type: 'range',
-                  min: 0,
-                  max: 100,
-                  step: 1,
-                  value: surfacePct[group.key],
-                  'aria-label': `${group.label}底色不透明度`,
-                  onChange: (ev) => theme.setSurfacePct(group.key, Number(ev.target.value)),
-                }),
-                h('span', { className: 'remielle-set-pct' }, `${surfacePct[group.key]}%`)))),
-            h('p', { key: 'surface-hint', className: 'remielle-set-hint' },
-              '每行小图左侧是原壁纸，右侧是当前底色。0% 全透明，100% 为实色。'),
-            h('div', { key: 'surface-actions', className: 'remielle-set-actions remielle-set-card-actions' },
-              h('button', {
-                key: 'surface-reset',
-                className: 'remielle-set-btn',
-                type: 'button',
-                onClick: () => theme.resetSurfaces(),
-              }, '恢复默认')),
-          ])
-          : null;
+        const surfaceCard = card('surfaces', [
+          h('h3', { key: 'surface-title', className: 'remielle-set-card-title' }, '底色不透明度'),
+          ...SURFACE_GROUPS.map((group) => h('div', {
+            key: group.key,
+            className: 'remielle-set-row remielle-set-row-slider',
+          },
+            h('div', { className: 'remielle-set-text' },
+              h('label', {
+                className: 'remielle-set-k',
+                htmlFor: `remielle-surface-${group.key}`,
+              }, group.label),
+              group.note ? h('span', { className: 'remielle-set-v' }, group.note) : null),
+            h('div', { className: 'remielle-set-range-wrap' },
+              h('span', {
+                className: 'remielle-set-surface-preview',
+                'aria-hidden': true,
+                style: {
+                  '--remielle-set-preview-image': previewImage,
+                  '--remielle-set-preview-surface': `var(--remielle-surface-${group.key})`,
+                },
+              }),
+              h('input', {
+                id: `remielle-surface-${group.key}`,
+                className: 'remielle-set-range',
+                type: 'range',
+                min: 0,
+                max: 100,
+                step: 1,
+                value: surfacePct[group.key],
+                'aria-label': `${group.label}底色不透明度`,
+                onChange: (ev) => theme.setSurfacePct(group.key, Number(ev.target.value)),
+              }),
+              h('span', { className: 'remielle-set-pct' }, `${surfacePct[group.key]}%`)))),
+          h('p', { key: 'surface-hint', className: 'remielle-set-hint' },
+            '每行小图左侧是原壁纸，右侧是当前底色。0% 全透明，100% 为实色。'),
+          h('div', { key: 'surface-actions', className: 'remielle-set-actions remielle-set-card-actions' },
+            h('button', {
+              key: 'surface-reset',
+              className: 'remielle-set-btn',
+              type: 'button',
+              onClick: () => theme.resetSurfaces(),
+            }, '恢复默认')),
+        ]);
 
         // 拖放通道：桌面端 file dialog 是否可用未经验证，这里留一条旁路。
         // 三个处理器都要 preventDefault（dragOver 不拦就收不到 drop），顺带
         // 挡住 Electron「文件拖进窗口就导航过去」的默认行为。
         const onDragOver = (ev) => {
-          if (!enabled) return;
           ev.preventDefault();
           if (!dragging) setDragging(true);
         };
@@ -804,7 +804,6 @@ html[${ATTR}] body {
         };
         const onDrop = (ev) => {
           setDragging(false);
-          if (!enabled) return;
           ev.preventDefault();
           const dropped = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
           if (dropped) applyFile(dropped);
@@ -818,7 +817,7 @@ html[${ATTR}] body {
         },
           h('h2', { className: 'remielle-set-title' }, 'Remielle Dan'),
           h('p', { className: 'remielle-set-intro' },
-            '主题外观的运行时开关：关掉后界面立刻回到 DSH 原生外观，插件仍然装着，随时可以再打开。'),
+            '插件启用时，主题外观随插件一起生效；停用整个插件后，DSH 回到原生界面。下面可以调整壁纸与底色。'),
           themeCard,
           wallpaperCard,
           surfaceCard,
@@ -835,22 +834,22 @@ html[${ATTR}] body {
     };
 
     const apply = (ctx) => {
-      // 0.1.7：右下角那个透明度浮窗已删，它当年写的 localStorage 键也一并清掉——
-      // 留着只会让以后的人以为还有东西在读它。
+      // 0.1.7：右下角那个透明度浮窗已删，它当年写的 localStorage 键也一并清掉。
+      // 0.4.0：0.2.0–0.3.x 的本地软开关键退役。留着旧值，插件重新启用后主题
+      // 会被它压暗；所以只清不读，启用即生效。
       try {
         window.localStorage.removeItem('remielle:bubble-alpha');
+        window.localStorage.removeItem(LEGACY_STORE_KEY);
       } catch (e) {
         /* 隐私模式或配额满时取不到，忽略 */
       }
 
-      // 运行时：按上次的选择决定这一页要不要穿主题。
-      // 开 → 建四件；关 → 一件都不建（所以关着启动时一点主题都不会闪）。
-      const theme = createThemeRuntime(readStoredEnabled());
+      // 插件被启用一次，外观就完整生效一次；关只有一种：宿主把插件停用。
+      const theme = createThemeRuntime();
 
-      // 0.3.1：设置页分区的样式表，**不受主题开关管辖**。
-      // 关闭态下 theme.css 被整个摘掉，这一栏若没有自己的样式就只剩裸文字。
-      // 这份样式只选择 .remielle-set*，不碰宿主任何全局选择器，所以
-      // 「关掉主题 = 整页原生外观」这条边界没被破坏，只是分区自己还站着。
+      // 0.3.1：设置页分区的样式表。插件被停用时模块整体卸载，销毁函数会把它一并
+      // 摘掉；平时 theme.css 与它同在一份生命周期里。它只选择 .remielle-set*，
+      // 不碰宿主任何全局选择器。
       try {
         const settingsCss = document.createElement('link');
         settingsCss.rel = 'stylesheet';
@@ -887,7 +886,7 @@ html[${ATTR}] body {
       loadWallpaper();
 
       // 只用来核对前提：宿主的 React 里到底有没有 useState。
-      // 没有的话开关会退化成「点不动的标签」，这件事要能进自报。
+      // 没有的话分区会退化成画不出来的空位，这件事要能进自报。
       let hasHooks = false;
       try {
         hasHooks = typeof require('react').useState === 'function';
@@ -897,14 +896,10 @@ html[${ATTR}] body {
       // 插件被禁用、或页面卸载时，把还挂着的四件一起摘掉，退回原生。
       ctx.effect(() => () => theme.dispose());
 
-      // 跨窗口同步：另一个窗口动了开关或某一组滑块，这个窗口跟着动。
+      // 跨窗口同步：另一个窗口动了某一组滑块，这个窗口跟着动。
       // 只跟状态、不回写存储——storage 事件本来就不会回到写入方，但没必要冒险。
       // 四组各用一个键：两个窗口同时拖不同的组时，各写各的，不会整包覆盖。
       const onStorage = (ev) => {
-        if (ev.key === STORE_KEY) {
-          theme.setEnabled(ev.newValue !== '0', false);
-          return;
-        }
         if (ev.key === null) {
           // localStorage.clear()：四组都回到各自的存储值（通常是默认值）。
           for (const group of SURFACE_GROUPS) {
@@ -929,8 +924,7 @@ html[${ATTR}] body {
       // 完全失败也不影响外观：这里的异常全部吞掉。
       const report = () => {
         try {
-          // 关闭态下背景层根本不存在，这里必须容忍 null——否则自报会抛异常，
-          // 而自报是「关掉之后还能不能核对」的唯一证据来源。
+          // 极端时序下背景层可能尚未接上或已拆掉；自报本身必须容忍 null。
           const bg = theme.bg();
           const cs = bg === null ? null : getComputedStyle(bg);
           const cssVar = (name) => (cs === null ? '(无背景层)' : cs.getPropertyValue(name).trim() || '(未定义)');
@@ -1036,15 +1030,13 @@ html[${ATTR}] body {
           const boardBox = board === null ? null : board.getBoundingClientRect();
           const payload = {
             build: BUILD_TAG,
-            // 0.2.0 的两个新字段：themeEnabled 证明开关切过去了，
+            // 0.4.0 起没有本地外观开关：builder 能跑到这里，插件就是启用的。
             // layer 证明背景层此刻在不在；hasUseState 只用来核对 hooks 前提还成立。
-            themeEnabled: theme.isEnabled(),
             hasUseState: hasHooks,
             // 0.3.0：壁纸此刻是不是自定义的、多大、叫什么。不含 dir（数据目录
             // 的绝对路径没必要写进落盘的日志里）。
             wallpaper: { ...wallpaperState },
-            // 0.3.5：四档底色的当前百分比（含主题关着时的内存值），
-            // 桌面验收时可直接对照滑块与界面。
+            // 0.3.5：四档底色的当前百分比，桌面验收时可直接对照滑块与界面。
             surfaces: theme.surfacePercents(),
             layer: bg !== null && bg.isConnected,
             veilTop: cssVar('--remielle-veil-top'),
@@ -1097,13 +1089,9 @@ html[${ATTR}] body {
         clearTimeout(reportTimer2);
       });
 
-      // 每次切换开关补一条自报：这样「关掉了」这件事在 .client-report.log 里有据可查，
-      // 不必只靠肉眼。report 自己吞异常，不会把开关搞坏。
-      //
-      // 但要**延后 400ms 再采**：插入 <link> 到样式真正生效是异步的，开关打开时
-      // 立刻读完拿到的是应用前的值（veil 变量还是「未定义」、正文区还是原生底色），
-      // 那样的日志会自相矛盾，把「开了」误记成「没生效」。关掉方向也一起延后，
-      // 两条路径共用一套逻辑。连点多下只留最后一条。
+      // 每次底色变化补一条自报，方便在 .client-report.log 里对照滑块与实际解析值。
+      // report 自己吞异常，不会把调节搞坏。延后 400ms 再采，避开连续拖动时
+      // 中间态频繁写日志；连点多次只留最后一条。
       ctx.effect(() => {
         let timer = 0;
         const unsubscribe = theme.subscribe(() => {

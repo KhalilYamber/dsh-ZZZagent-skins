@@ -49,32 +49,33 @@ profile 的 package.json
         │
         ▼  重启时
   宿主 host.js → apply(ctx)
-        │   ctx.webServer.register 注册五条 exact 路由：
-        │     /remielle-dan/theme.css、/remielle-dan/settings.css（分区样式，常驻）、
+        │   ctx.webServer.register 注册六条 exact 路由：
+        │     /remielle-dan/theme.css、/remielle-dan/settings.css（分区样式）、
         │     /remielle-dan/art.jpg（当前壁纸）、
         │     /remielle-dan/wallpaper（GET/POST/DELETE 换壁纸）、
+        │     /remielle-dan/disable（POST 停用整个插件，0.4.0 起）、
         │     /remielle-dan/report（前端自报，写 .client-report.log）
         │   ctx.effect(() => dispose) 登记销毁
         ▼
   浏览器加载 client.js → factory → apply(ctx)
-        │   0. 读 localStorage['remielle-dan:enabled']（0.2.0 起）
-        │   ├─ 开 → 1. <html> 打 data-remielle-dan
-        │   │        2. <link rel=stylesheet href=/remielle-dan/theme.css>
-        │   │        3. <style> 背景层的基础规则
-        │   │        4. <div id=remielle-dan-bg>
-        │   ├─ 不论开关 → 5. 挂常驻 <link href=/remielle-dan/settings.css>（0.3.1）
-        │   │              它只选择 .remielle-set*，摘主题样式表时不动它
-        │   └─ 不论开关 → 6. 向官方设置页注册 settings.section 分区（id remielle-dan）
+        │   加载即完整生效（0.4.0 起；旧本地软开关退役）：
+        │   1. <html> 打 data-remielle-dan
+        │   2. <link rel=stylesheet href=/remielle-dan/theme.css>
+        │   3. <style> 背景层的基础规则
+        │   4. <div id=remielle-dan-bg>
+        │   5. 挂 <link href=/remielle-dan/settings.css>（只选择 .remielle-set*）
+        │   6. 向官方设置页注册 settings.section 分区（id remielle-dan）
         ▼
   样式生效
 
-第 0 步只决定第 1–4 步做不做：存的是「关」就一件都不建，界面直接是原生的。
-第 1–4 步由设置页那个开关统一装卸，见第十节；第 5、6 步与开关无关。
+第 1–4 步由 `createThemeRuntime()` 的 `attach()` 一次建齐；关闭只有一种：设置页按钮请求宿主
+`pluginManager.setPluginEnabled(本条目, false)` 停用整个插件，见第十节。插件被停用/卸载时
+DSH 卸载客户端模块，`ctx.effect` 的销毁函数把四件与 `settings.css` link 一并摘掉。
 ```
 
-**副作用都挂在 `ctx.effect` 上**：0.2.0 起主题只留一条总销毁（`theme.dispose()`，内部把四件一起摘），
-另有自报定时器、`storage` 监听、以及 0.3.1 那条常驻 `settings.css` 的 `<link>`。
-禁用插件后页面能干净退回原生外观，`<head>` 里不留残余。
+**副作用都挂在 `ctx.effect` 上**：0.4.0 起主题只留一条总销毁（`theme.dispose()`，内部把四件一起摘），
+另有自报定时器、`storage` 监听、以及 `settings.css` 的 `<link>`。
+插件被停用后页面能干净退回原生外观，`<head>` 里不留残余。
 
 ## 四、背景层
 
@@ -186,8 +187,8 @@ JSON 树颜色（显式两套色值）仍是既有残留，与本次无关。
 
 | 目标 | 动作 |
 |---|---|
-| 临时关掉外观 | 设置页 → Remielle Dan → 「关闭主题外观」（0.2.0 起，即时、不重启） |
-| 整个插件停用 | 从 `dsh.profile.bundles` 删 `"dsh-remielle-dan"` → 重启 |
+| 停用整个插件（推荐） | 设置页 → Remielle Dan → 「停用 Remielle Dan 插件」；或到插件市场拨灭 `dsh-remielle-dan`（0.4.0 起只有这一种关闭，两处同一份宿主状态） |
+| 手工停用 | 从 `dsh.profile.bundles` 删 `"dsh-remielle-dan"` → 重启 |
 | 彻底卸载 | 再删 `dependencies` 里那条 → profile 目录跑 `pnpm install` |
 | 只回退视觉 | 纯 CSS 改动：改源（`skin.css` / `patches.css`）后跑 `node scripts/build-theme-css.mjs`，刷新即可（路由 `no-store`）。`client.js` 改动要重启 DSH；背景层与设置页分区都在 `client.js`。 |
 | 回退整个 profile 配置 | `package.json.bak-remielle-20261122-1900` |
@@ -200,12 +201,13 @@ JSON 树颜色（显式两套色值）仍是既有残留，与本次无关。
 2. ✅ **背景 `-1` 层没被界面容器挡住**——背景图可见。
 3. ✅ **`immediately: true` 装载即生效**——没在设置里点任何开关，界面就是主题外观。
 
-2026-11-24 又补上两件：
+2026-11-24 的本地外观软开关曾验证过「四件一起摘装、不半脱」；该机制已在 0.4.0 退役。
 
-4. ✅ **运行时开关能真正装卸**——自报里 `themeEnabled` 翻转六次，`layer` 每次都跟它同步，
-   关闭态下 `body` 与外壳底色回到原生值，没有出现半脱。
-5. ✅ **关闭态能跨重启保持**——21:31 / 22:08 / 22:19 三次重启的自报都是关，
-   且启动时一件都不建（`layer=false`、`veilTop="(无背景层)"`）。
+4. ✅（历史）0.2.0–0.3.x 的浏览器本地外观软开关在真机翻转六次、跨三次重启保持；
+   它只摘外观、插件仍运行，这正是 0.4.0 要改掉的名实不符。
+5. ⏳ **0.4.0 插件级停用**：宿主与客户端冒烟已覆盖按钮、路由、`pluginManager` 回执、失败不卸外观、
+   卸载清理与重新启用恢复；当前运行页已出现 `build: "0.4.0"` 自报。真机上「设置页停用 → 插件市场重开」
+   的完整两向闭环尚待确认。
 
 仍未未知的只剩一件：**DSH 升级后这些耦合点会不会断**。断了不会崩，表现是"某块不生效"，
 清单见 `AGENTS.md` 的「已知耦合点」。
@@ -333,11 +335,11 @@ html[data-remielle-dan] [data-step-process] {
 2. **删规则前先确认它有没有在起作用。** 0.1.5 为「纸」写的那批透明规则，
    在纸退役后只剩副作用（抹掉原生悬停、让排版偏离原生），所以整段删除而非保留。
 
-## 九、设置页分区（0.1.7 建，0.2.0 加开关，0.3.5 加底色滑块）
+## 九、设置页分区（0.1.7 建，0.3.5 加底色滑块，0.4.0 改插件停用按钮）
 
 0.1.7 删掉了右下角的透明度浮窗，改为向 DSH 官方设置页注册一个分区。分区最初是**只读占位**：
-先把位置占住，可调的控件留待后续版本。0.2.0 给它装了第一个真控件——主题外观开关
-（四件套怎么摘、状态存哪、关闭态长什么样，见第十节）；0.3.0 加了壁纸；
+先把位置占住，可调的控件留待后续版本。0.2.0–0.3.x 曾装浏览器本地外观软开关（2026-12-20
+0.4.0 退役，改为唯一的「停用 Remielle Dan 插件」按钮，见第十节）；0.3.0 加了壁纸；
 0.3.5 起又多了「底色不透明度」四行滑块（见本节末）。
 
 ### 槽与注册形状
@@ -367,11 +369,11 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 `require('react')` 由宿主的模块系统提供（同版本 DSH 实证，不是打包进来的），
 拿到的就是宿主那份 React，所以可以直接 `createElement`、不需要 JSX、也没有构建步骤。
 
-### 为什么不接 configForms
+### 为什么停用走 pluginManager，壁纸滑块不走 configForms
 
-`configForms` 存的是插件配置，读写在宿主侧，改完要重启或重载才生效；
-而这里要的是一个「点一下立刻换外观」的界面状态，落在这一页的浏览器存储里就够。
-注册了却要重启才认的控件，看起来像坏了，比没有更糟。（0.2.0 起的开关详见第十节。）
+插件本体的启停由 DSH `pluginManager.setPluginEnabled` 管：它改 profile 的启用状态，并在有 HMR 时
+重排运行树；插件市场那一行开关认的也是这份状态（详见第十节）。`configForms` 存的是插件配置，
+改完还要重启或重载。设置页里的壁纸与底色滑块属于即时界面状态，继续留在浏览器里，点一下即时反馈。
 
 一个只读值是**渲染时现读**页面计算样式拿到的（输入文字颜色）。
 消息板底不再是只读行：0.3.5 起由「右栏与聊天消息板」滑块直接显示百分比；
@@ -396,13 +398,14 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 
 分区的样式类 `.remielle-set*` 写在 **`zzz-remielle-dan/settings.css`**，`client.js` 只写结构。
 它**不走生成脚本**（用不到 `skin.css` 的 token 块），由 `host.js` 直发（`/remielle-dan/settings.css`），
-`client.js` 在 `apply()` 里挂一条**常驻** `<link>`：主题开还是关，这条 link 都在。
+`client.js` 在 `apply()` 里挂一条 `<link>`，它与插件同生命周期。
 
-为什么不像别的样式那样并进 `theme.css`：关闭态下 `theme.css` 会被整个摘掉，写在那里面的
-分区样式跟着失效，分区就成了一屏裸文字（0.3.0 及之前就是这样）。这条 link 只选择
-`.remielle-set*`、不碰宿主全局，所以「关掉主题 = 整页原生外观」没有被破坏，只是分区自己还站着。
+为什么不像别的样式那样并进 `theme.css`：0.2.0–0.3.x 的本地软开关只摘 `theme.css`，插件与分区
+仍活着，分区样式若写在 `theme.css` 里就会剩一屏裸文字（0.3.0 及之前就是这样）。0.3.1 起它独立
+成文件；0.4.0 取消那种半关态后，插件停用即整体卸载，`ctx.effect` 销毁函数把两条 link 一起摘掉。
+单独成文件仍让设置页样式与生成的 `theme.css` 解耦，方便单独调整。
 
-颜色仍然全部走 `--dsw-alias-*`：开启态跟主题 token 走，关闭态跟宿主 token 走，同一份样式两态通用。
+颜色仍然全部走 `--dsw-alias-*`：插件启用时跟主题 token 走；停用后这条 link 不再存在，页面由宿主接管。
 每个 token 都在 `skin-center/contracts/official-tokens-v1.json` 的 329 条里，不写死色值。
 
 ### 底色不透明度（0.3.5）
@@ -421,11 +424,11 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 `storage` 事件按 key 找到对应组，只同步那一组；`event.key === null`（`clear()`）时四组一起回读。
 坏值只回退、不修复，避免读一次就改写用户的存储。
 
-**运行时**：`createThemeRuntime` 持有一份 `surfacePct` Map，和 `enabled` / `bgImage` 一样
-独立于 `attached`。`attach()` 在背景层之后调用 `applySurfacePct()`，把四组百分比写成
-`<html>` 内联的 `--remielle-surface-*-alpha`（`0.86` / `0` / `1` 这样的字符串）；
-`detach()` 先 `clearSurfacePct()` 再拆四件，`dispose()` 走同一条 detach。
-关掉设置页只是组件卸载，内联变量仍在，所以外观继续生效；刷新 / 重开时 runtime 从四个键恢复。
+**运行时**：`createThemeRuntime` 持有一份 `surfacePct` Map，和 `bgImage` 一样放在闭包里。
+`attach()` 在背景层之后调用 `applySurfacePct()`，把四组百分比写成 `<html>` 内联的
+`--remielle-surface-*-alpha`（`0.86` / `0` / `1` 这样的字符串）；`detach()` 先 `clearSurfacePct()`
+再拆四件，`dispose()` 走同一条 detach。关掉设置页只是组件卸载，内联变量仍在，所以外观继续生效；
+刷新、或停用后重新启用，runtime 从四个键恢复。
 
 **为什么写在 html、为什么 token 块不能声明 alpha**：token 块生成两份
 （`html[data-remielle-dan]` 与 `html[data-remielle-dan] body`），body 那份是菜单 / 弹窗的祖先。
@@ -446,7 +449,8 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 设置页「右栏与聊天消息板」行下方显示「用户气泡随聊天消息板调节」，
 旧的固定「用户气泡透明度」只读行与专用读取代码已移除。
 
-**关主题**：`surfaceCard` 只在 `enabled` 时渲染；关闭态下没有可调外观，显示了反而误导。
+**停用插件**：0.4.0 起没有本地「关主题」态，`surfaceCard` 随插件启用常驻。宿主停用插件时
+整个客户端模块连同分区卸载，四档覆盖由 `dispose()` 清掉；重新启用时按存储值恢复。
 
 **时间线主按钮**：DSH 的 `.dsh-timeline .timeline-primary` 用 `--dsw-alias-bg-base` 当前景色，
 主内容区拖到 0% 时会一起透明。`patches.css` 把它固定成 `--dsw-alias-label-primary-inverted`，
@@ -457,83 +461,82 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 契约抄自本机已在工作的 yammory-system 插件 `D:\GitHub_place\plugins\记忆系统\client\client.js`
 （同版本 DSH，非猜测）：它的注册在 `2449–2455` 行，`require('react')` 在 `26` 行。
 
-## 十、运行时开关（0.2.0）
+## 十、插件级停用（0.4.0；0.2.0–0.3.x 的本地软开关已退役）
 
-作者原话是：不要每次想用原生外观时都要叫 agent 去拔插件。所以要一个按钮，
-点完即时卸掉外观，再点即时装回来，不重启、不动 profile。
+0.2.0–0.3.x 曾有一个浏览器本地外观软开关：点一下只摘外观四件，插件继续运行，再点恢复。
+它留下了「关闭」一词既指外观又指插件的歧义，设置页那只按钮也无法真正停用插件。
+2026-12-20 的 0.4.0 把它整个退役：**插件在运行，外观就完整生效；要关就连插件一起停用**。
 
-### 关掉的是哪四件
+### 唯一的关闭路径
 
-| # | 东西 | 谁在用 |
+设置页顶部按钮（`data-action="disable-plugin"`，文案「停用 Remielle Dan 插件」）
+→ `POST /remielle-dan/disable` → `host.js` 取 `ctx.get('pluginManager')`
+→ `listPlugins()` 找自己的运行条目（优先 `patchId === 'remielle-dan-theme'`，其次同名 `entryId`，
+兜底 `moduleName === 'dsh-remielle-dan'`）
+→ `manager.setPluginEnabled(row.entryId, false)`。
+
+这条路径与插件市场里拨灭 `dsh-remielle-dan` 读写同一份宿主 profile 状态，不另存第二份。
+插件市场那条来自 dsh-market 自己的开关实现；两边最终都落到 DSH 的插件启用状态。
+
+### 回执与界面行为
+
+| DSH `ChangeResult` | HTTP | 设置页怎么表现 |
 |---|---|---|
-| 1 | `<html data-remielle-dan>` | `theme.css` 的 token 块、气泡透明度变量都以它为作用域 |
-| 2 | `<link href=/remielle-dan/theme.css>` | token 重映射 + `patches.css` 全文（后者是**全局**的） |
-| 3 | `<style>` 里的 `BASE_CSS` | 把 `html` / `body` 的底色强制透明，好让壁纸透上来 |
-| 4 | `<div id="remielle-dan-bg">` | 壁纸那一层 |
+| `applied` | 200 `{ok:true, application:'applied'}` | 按钮锁成「正在停用…」，DSH 的 HMR 随即卸载本插件，整个分区消失 |
+| `restart-required` | 200 `{ok:true, application:'restart-required', message}` | 按钮恢复可点，下方如实写「停用已保存，重启 DSH 后生效」；前端不自己摘外观 |
+| `overridden` | 409 `{ok:false, application:'overridden'}` | 显示被更高优先级配置覆盖，提示去插件市场检查 |
+| `failed` / `cancelled` / 其他或带 `result.error` | 502 `{ok:false, error}` | 显示失败原因，插件保持原状，按钮恢复可点 |
+| 宿主没有可用的 `pluginManager` | 503 `{ok:false, error}` | 如实提示去插件市场关闭，不偷偷降级成软关 |
+| 条目带 `readOnlyReason` | 409 `{ok:false, error}` | 不调用 `setPluginEnabled`，告诉用户去插件市场 |
+| 非 POST | 405 | 只允许 POST |
+| 请求抛错 / 网络失败 | 500 / 客户端 catch | 显示原因，外观不动 |
 
-### 为什么必须同进同退
+客户端 `disablePlugin()` 发 JSON `{}`，按 `res.ok && body.ok === true` 判定成功；
+仅 `application === 'restart-required'` 显示「保存待重启」，`applied` 留在「正在停用…」等宿主卸载。
 
-- 只摘 1：token 回原生，但 `patches.css` 那部分是全局的，气泡、红字、紫描边全留着 → 半脱。
-- 只摘 2：第 3 件还在强制透明，第 4 件也已无处可画 → 整页透出浏览器画布。
-- 只摘 4：第 3 件仍强制透明，壁纸却没画 → 同一种透底。
-- 只摘 3：壁纸层还在、底色也还在，两套背景叠在一起。
+### 前端不再保存启停状态
 
-所以开关的实现是**一个运行时对象**（`client.js` 的 `createThemeRuntime`）：
-`attach()` 按 1→4 建，`detach()` 按 4→1 拆：先撤壁纸，再撤「把底色变透明」的那条规则，
-最后才让 token 回原生。整段是同一个任务里同步跑完的，浏览器不会在中间重绘；
-这个顺序的价值在于「万一以后有人在中间插了 await」，那时也不会出现半脱的一帧。
+- 旧键 `localStorage['remielle-dan:enabled']` 退役。`apply()` 启动时 `removeItem`，只清不读；
+  留着旧 `'0'` 会让插件重新启用后仍被压暗。仍是同一浏览器存储里的 `remielle-dan:surface-*`、
+  壁纸信标与壁纸文件不动，所以重新启用后壁纸与四档底色按原值恢复。
+- `createThemeRuntime()` 不再收参数，不暴露 `isEnabled` / `setEnabled`；构造即 `attach()`。
+  设置页不再有 `enabled` 分支：壁纸、底色、当前值卡随插件启用常驻，拖放也始终可用。
+- 设置页分区样式 `settings.css` 仍独立于生成的 `theme.css`，但现在与插件同生命周期；
+  插件停用/卸载时 `ctx.effect` 销毁函数把它与四件一并摘掉。旧的「只摘 theme.css、分区仍站着」状态不存在了。
 
-### 状态存在哪
+### 卸下时仍必须四件同进同退
 
-`localStorage['remielle-dan:enabled']`，值 `'1'` / `'0'`，缺省按「开」。
-选它是因为要求「点完立刻生效」：禁用插件要重启，`configForms` 的配置落在宿主侧、
-改完也不是这一页的事。本插件 0.1.6 之前的浮窗本来就写过 localStorage，没有新依赖。
+`client.js` 的 `createThemeRuntime()` 仍是**一个运行时对象**：`attach()` 按 1→4 建，`detach()` 按 4→1 拆。
+宿主卸下插件时 `dispose()` 走 `detach()`：先 `clearSurfacePct()`，再撤背景层、`BASE_CSS` 的 `<style>`、
+`theme.css` 的 `<link>`、`<html data-remielle-dan>`；`settings.css` 的 `<link>` 由另一条 `ctx.effect` 摘。
+四件少摘一个都会半脱：
 
-两个边界：
+| # | 东西 | 少摘它会怎样 |
+|---|---|---|
+| 1 | `<html data-remielle-dan>` | token 回原生但全局 patches 仍在：气泡、红字、紫描边残留 |
+| 2 | `<link href=/remielle-dan/theme.css>` | `BASE_CSS` 仍强制透明，壁纸却没了 → 整页透底 |
+| 3 | `<style>` 里的 `BASE_CSS` | 壁纸层在、底色也在 → 两套背景叠着 |
+| 4 | `<div id="remielle-dan-bg">` | `BASE_CSS` 强制透明却没处可画 → 透底 |
 
-- 按 **origin** 各存一份。桌面端是 `dsh-app://app`，浏览器访问是 `http://127.0.0.1:<port>`，
-  两边各记各的；换端口也算换了一份。
-- 存储不可用（隐私模式、配额）时退化为「只管这一次」，界面照常。
+整个拆卸在同一个任务里同步跑完；顺序的价值在于将来若中间有人在 `await`，也不会出现半脱的一帧。
 
-跨窗口用 `storage` 事件同步：另一个窗口动了开关，这个窗口跟着动，但**不回写**存储。
+### 为什么不让前端模拟停用
 
-### 关闭态的分区长什么样
+前端只知道 DOM 与 localStorage，不知道 profile 里哪一行覆盖让插件启用，也无法阻止宿主下一轮重启继续加载。
+旧软开关的 `localStorage` 还是按 origin 各存一份（桌面 `dsh-app://app` 与浏览器 http 互不相通）。
+只有走 DSH 的插件管理器，停用才能是全局、可持久、与插件市场一致的动作。
+`configForms` 管的是插件配置（改完要重启或重载），也不适合承载启停动作。
 
-0.3.1 起它**有自己的样式**：`settings.css` 常驻，卡片、行、按钮、排版都在，只是配色换成宿主值。
-0.3.0 及之前是刻意的裸样式（那时分区样式并进 `theme.css`，关掉就一起没了）；
-作者看过之后要求改掉，于是 0.3.1 把它拆成独立样式表。
+### 自报与验证
 
-**视觉规范照抄官方设置页**（数值都在 `settings.css` 顶部注释里标了出处）：
-标题 16/24/500、引导语 14/22 tertiary、卡片 `0.5px settings-card-stroke` + `radius-xl` +
-`padding 12/14`、行名 14/22 primary、行说明 12/18 tertiary、按钮 36px 高 `radius-md`
-（主按钮 `button-primary-fill`，次按钮只描边）、禁用 `opacity 0.4`。
-
-分区注册与样式仍然解耦：**开关本身永远点得动**，它不会把开回主题的那把钥匙一起锁在里面。
-
-关闭态仍然**不渲染**「当前值」卡与「底色不透明度」卡。前者那个数是渲染时现读计算样式
-得到的，主题一关就退到写死的兜底值（例如输入文字颜色会显示兜底的红色，而主题外观不存在）；
-后者没有可调的外观。宁可不显示，也不给错数字或点不动的滑块。
-
-### 为什么不走 configForms，也不靠禁用插件
-
-`configForms` 管的是「插件配置」，读写在宿主侧，改动要重启或重载才生效；
-禁用插件则要改 profile 再重启。两者都满足不了「点一下就好」。
-这里存的其实是**界面状态**（这一页要不要穿主题），不是需要审批的配置。
-
-### 会不会闪
-
-不会。`immediately: true` 让浏览器半边在启动时就跑，读到「关」就一件都不建——
-连样式表请求都不发。重新打开时才插 `<link>`，`no-store` 会重新取一次，
-那几十毫秒里页面仍是原生外观，不是「卡住」。
-
-### 证据
-
-自报 JSON 新增两个字段：`themeEnabled`（开关状态）与 `hasUseState`（hooks 前提是否成立），
-`layer` 的语义变成「背景层此刻在不在」。切一次开关就补一条自报，所以
-`.client-report.log` 里能直接看到 `themeEnabled` 的两次翻转，不必只靠肉眼。
-0.3.5 起自报再加 `surfaces`（四组当前百分比），桌面验收时可对照滑块与界面。
-那条自报**延后 400ms 才采**：插入 `<link>` 到样式生效是异步的，立刻读完会拿到应用前的值
-（veil 变量还是「未定义」、正文区还是原生底色），日志就会把「开了」记成「没生效」。
+- 自报不再有 `themeEnabled`（本地开关已经不存在）；仍发 `build`、`hasUseState`、`wallpaper`、
+  `surfaces`、`layer`。`BUILD_TAG` 0.4.0；延后 400ms 写日志的逻辑保留给底色变化。
+- 宿主冒烟 40 项：覆盖停用路由的 405、无 `pluginManager` 503、`applied`、`restart-required`、
+  `overridden`、`failed`、只读条目 409，以及「只停用本插件条目且 enabled=false」。
+- 客户端冒烟 82 项：覆盖旧键 `'0'` 不压暗且被清除、按钮文案与 POST 请求、失败/仅保存/网络错/已生效
+  四条回执、失败不偷偷卸外观、宿主卸载时四件与 `settings.css` 一起清理、重新启用后按钮恢复且保存值仍在。
+- 当前运行页已报 `build:"0.4.0"`、`layer:true`、`hasUseState:true`。
+  **真机上从设置页点停用并回插件市场重开的完整两向闭环尚未人工验收。**
 
 ## 十一、壁纸可替换（0.3.0）
 
@@ -601,16 +604,16 @@ ctx.slots.inject('settings.section', () => ctx.slots.register({
 ### 状态住在哪
 
 - **外观**（背景层的图源）：`createThemeRuntime` 的闭包变量 `bgImage`，
-  `attach()` 末尾必须补一次 `applyBgImage()`。漏了这句，「关掉主题再开，壁纸回到默认插画」。
+  `attach()` 末尾必须补一次 `applyBgImage()`。漏了这句，已换上的用户壁纸会回落成默认插画。
 - **UI**（当前壁纸那一行、按钮禁用态）：设置页组件的 `useState`。
 - **`setBgImage` 不 `emit()`。** runtime 只管外观；它再存一份 meta，两个来源必然打架。
 - **跨窗口的 `storage` 监听放在组件里**，不放 `apply()`：换图要同时更新外观与 UI，
   而 UI 在组件 state 里，`apply()` 够不着。
 
-### 关闭态
+### 停用插件时
 
-壁纸层根本不存在，所以这一组只渲染一行「先开启主题外观才能更换壁纸」，按钮与拖放区都不渲染。
-否则点下去没反应，看起来像坏了。
+0.4.0 起没有「插件还在、壁纸却不能换」的本地关闭态。插件停用时整个客户端模块与设置分区卸载，
+这条路由随宿主半边一起消失；重新启用后组件重新挂载，先按已保存的列表显示状态，再向宿主拉当前壁纸。
 
 ### 手工丢图也认
 
@@ -699,7 +702,7 @@ Windows 外壳与中栏的壁纸留白、右栏停靠 / 开始页 / 浮窗 / 全
 输入区、宿主亮色壁纸与纯白底对照。
 
 底色不透明度还要在真机上拖一遍：四行分别到 0 / 100 / 中值，看右侧百分比与界面同步、
-右栏与聊天板是否共用 side、输入卡与浮层是否各走各的、关主题再开与刷新后值是否保留、
+右栏与聊天板是否共用 side、输入卡与浮层是否各走各的、停用插件再回插件市场启用与刷新后值是否保留、
 「恢复默认」是否一次回四项并清键；时间线设置页主按钮在主内容区 0% 时是否仍清楚。
 假 DOM 冒烟只能证明状态与清理逻辑，证明不了观感与真实 `storage` / 渲染时序。
 详见 `README.md` 的「已知边界」。

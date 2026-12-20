@@ -12,27 +12,28 @@ package.json            插件清单。name=包名=client 模块 id；main=host.
                         exports 必须带 "./client"；dsh.client.immediately=true
 cordis.patch.yml        bundle patch：insert 一行 {id, name}
 host.js                 宿主半边。export default { inject:['webServer'], apply(ctx) }
-                        五条路由：/remielle-dan/theme.css、/remielle-dan/settings.css（分区样式，常驻）、
+                        六条路由：/remielle-dan/theme.css、/remielle-dan/settings.css（分区样式）、
                         /remielle-dan/art.jpg（当前壁纸）、
                         /remielle-dan/wallpaper（GET/POST/DELETE 换壁纸）、
+                        /remielle-dan/disable（POST 经 pluginManager 停用整个插件，0.4.0 起）、
                         /remielle-dan/report（前端自报，写 .client-report.log）
                         换上的壁纸落在 <DSH_HOME>/remielle-dan/，**不写仓库**
 client.js               浏览器半边。window.__ModuleLoader__.load({id, factory})，
                         最后 exports.apply / exports.inject / return module.exports。
-                        除背景层外，向官方设置页注册 Remielle Dan 分区（0.2.0 起有主题开关，
-                        0.3.0 起有壁纸组，0.3.5 起有底色不透明度四组滑块，
-                        0.3.1 起分区样式单独常驻）。
+                        除背景层外，向官方设置页注册 Remielle Dan 分区（0.3.0 起有壁纸组，
+                        0.3.5 起有底色不透明度四组滑块，0.4.0 起顶部按钮经宿主停用整个插件）。
+                        0.4.0 起不再有浏览器本地外观开关：加载即生效，旧 remielle-dan:enabled 只清不读。
                         **不碰聊天区 DOM**：不插节点、不挂 class、不装观察器（0.1.6 起）
 styles/theme.css        ★ 运行时样式，**生成产物**（勿手改）。token 块 + body 规则 + patches 全文
 scripts/build-theme-css.mjs   生成 theme.css 的脚本（改完源文件跑它）
-scripts/smoke-host-wallpaper.mjs    冒烟：宿主半边（假 webServer + 真 HTTP，32 项）
-scripts/smoke-client-wallpaper.mjs  冒烟：浏览器半边（假 DOM + 假 React，74 项）
+scripts/smoke-host-wallpaper.mjs    冒烟：宿主半边（假 webServer + 真 HTTP，40 项）
+scripts/smoke-client-wallpaper.mjs  冒烟：浏览器半边（假 DOM + 假 React，82 项）
 scripts/check-contrast.mjs          配色护栏：结构（含四档 alpha 回退）+ 25 组对比度（发布前必跑）
 scripts/test-contrast-guard.mjs     自测：护栏本身的注入不变式 + 源产物一致性（发布前跑）
 zzz-remielle-dan/       源文件与素材（不是可安装皮肤）
   skin.css               token 源（生成 theme.css 用）
   patches.css            DOM 质感源
-  settings.css           设置页分区样式；**常驻**，由 host.js 直发，不随主题开关卸载
+  settings.css           设置页分区样式；由 host.js 直发，随插件生命周期，停用时由销毁函数摘 link
   assets/                背景图；host.js 直接读这里，别挪
 
 LICENSE / NOTICE        许可与授权溯源
@@ -86,7 +87,7 @@ README / AGENTS / ARCHITECTURE / CHANGELOG
 颜色固定 `rgb(8, 15, 28)`，alpha 拆成 `--remielle-surface-main/side/input/overlay-alpha`，
 默认值只放在 `var()` 的第二个参数里。设置页「底色不透明度」四行滑块按组存
 `remielle-dan:surface-*`（0 / 100 合法，坏值按组回退）；运行时把覆盖写到 `<html>` 的
-内联样式上，启动与再开主题时 `applySurfacePct()` 补、关主题与卸载时 `clearSurfacePct()` 摘。
+内联样式上，启动时 `applySurfacePct()` 补、插件停用/卸载时 `clearSurfacePct()` 摘。
 **不要把这四个 alpha 变量声明进 token 块**：token 块会同时写到 html 与 body，
 body 上的声明会盖掉 html 的覆盖，菜单与弹窗（挂在 body 下）只剩回退值。
 弱色 token 已按 side 档提亮（`label-tertiary` #AEBECD、`label-caption` #A3B3C4）。
@@ -119,16 +120,16 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
    只写 `:root` 会被 body 上的声明盖掉，颜色根本不生效。`html ... body` 权重更高，能压住。
    **这是踩过的坑，不要"优化"掉其中一份。**
 5. **patches.css 里的选择器是全局的**（`[id="root"]`、`a`、`:focus-visible` 等）。
-   这是上游设计：注入即生效、移除即复原。0.2.0 起「生效」由设置页的运行时开关管，
-   关掉时把**四件一起摘**：`html` 上的属性、`theme.css` 的 `<link>`、`BASE_CSS` 的 `<style>`、
-   `#remielle-dan-bg`。只摘一部分会「半脱」，原因写在 `ARCHITECTURE.md` 第十节；
-   那条边界不要绕过（比如在主题关闭态下再挂一条全局规则）。
+   这是上游设计：注入即生效、移除即复原。0.4.0 起只有一种关闭：设置页按钮请宿主经
+   `pluginManager.setPluginEnabled` 停用整个插件；宿主卸载浏览器模块时把**四件一起摘**：
+   `html` 上的属性、`theme.css` 的 `<link>`、`BASE_CSS` 的 `<style>`、`#remielle-dan-bg`。
+   四件少摘一件会「半脱」，原因写在 `ARCHITECTURE.md` 第十节；不要绕过（例如另挂常驻全局规则）。
 6. **设置页分区的样式类 `.remielle-set*` 写在 `zzz-remielle-dan/settings.css`，不要写进
    `client.js`，也不要并回 `patches.css`。** `client.js` 只写结构（`require('react')` +
    `createElement`），颜色走主题 token（`--dsw-alias-*`，取值范围见
    `skin-center/contracts/official-tokens-v1.json`）。
-   这份样式**常驻**、不随主题开关卸载：关闭态下 `theme.css` 被整个摘掉，分区若没有自己的样式
-   就只剩裸文字。它只选择 `.remielle-set*`，不碰宿主全局选择器，所以关掉主题整页仍是原生外观。
+   这份样式与插件同生命周期，停用时随 `settings.css` 的 `<link>` 一起被销毁函数摘掉，
+   不再有「插件还在、主题关了、分区裸文字」的关闭态。它只选择 `.remielle-set*`，不碰宿主全局选择器。
 7. **墨色与填充成对改。** 本主题是暗色：`label-primary` 是浅墨，
    `label-primary-foreground` / `label-primary-inverted` 是深墨，`button-contrast-fill`
    是浅底。宿主把它们当「填充 ↔ 墨色」成对用（字标徽章、版本徽章、附件关闭按钮），
@@ -158,7 +159,8 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
 | `.dsh-timeline .timeline-primary` | DSH 时间线设置页的主按钮：DSH 原本把 `--dsw-alias-bg-base` 当前景色；主题在 `patches.css` 固定成 `--dsw-alias-label-primary-inverted` | 「主内容区」拖到 0% 时按钮文字与透明底一起消失 |
 | `data-pending-steering` / `data-submission-echo` | pending 用户回显的 `userRow`；板内回显继承消息板派生的气泡值，QueueDock 挂在板外的同名 `data-submission-echo` 走 62% 回退 | `/plan` 后的消息没有气泡；板外回显错误跟随消息板 |
 | `settings.section` 槽 | 设置页分区注册点（`ctx.slots.inject(...)` + `ctx.slots.register(...)`） | 分区不出现，主题不受影响 |
-| 槽组件里的 `React.useState` / `useEffect` | 0.2.0 的主题开关靠它保持标签与状态同步；Builtins 目录有登记，同版本另有实证 | 开关点得动但标签不更新；自报里 `hasUseState` 会是 false |
+| 槽组件里的 `React.useState` / `useEffect` | 0.3.5 的四档滑块与 0.4.0 的停用回执（`disableBusy` / `disableError` / `disableNote`）靠它更新；Builtins 目录有登记，同版本另有实证 | 面板按钮点了不回执；自报里 `hasUseState` 会是 false |
+| `ctx.get('pluginManager')` 的 `listPlugins()` / `setPluginEnabled(entryId, false)` | DSH 官方 `@deepseek-ai/dsh-plugin-manager` 的服务；`/remielle-dan/disable` 用它找到本插件条目（`remielle-dan-theme` / `dsh-remielle-dan`）并停用，与插件市场同一份 profile 状态 | 路由返回 503 并提示去插件市场，不偷偷降级成软关；插件外观正常运行 |
 
 依据来源：DSH 仓库 `deepseek-ai/deepseek-harness`，tag **`dsh-v0.2.2-rc.5`**（与本机版本一致）。
 关键文件：`packages/client/ui-conversation/src/client/skeleton/InputBar.tsx`、
@@ -198,12 +200,13 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
 插件没有端到端自动化测试；0.3.0 起有两个能复跑的冒烟脚本，但它们证明不了观感。
 每条改动按三步验：
 
-0. **冒烟（可选，几秒钟）**：`node scripts/smoke-host-wallpaper.mjs`（32 项）与
-   `node scripts/smoke-client-wallpaper.mjs`（74 项）。前者起假 `webServer` + 真 HTTP，
+0. **冒烟（可选，几秒钟）**：`node scripts/smoke-host-wallpaper.mjs`（40 项）与
+   `node scripts/smoke-client-wallpaper.mjs`（82 项）。前者起假 `webServer` + 真 HTTP，
    落盘指向临时 `DSH_HOME`，不碰真实数据；后者用假 DOM + 假 React，覆盖
-   「关掉主题再开，壁纸仍在」「分区样式表常驻、主题样式表被摘」，以及
-   底色不透明度四组独立、0/100、设置分区重渲染、按组存储、坏值独立回退、
-   存储不可用、恢复默认、第二根滑块随动说明、四组壁纸预览与开关/卸载清理。
+   0.4.0 的旧软键作废、停用按钮请求、各回执、失败不卸外观、卸载时四件与 `settings.css` 一起清理、
+   重新启用恢复已存值；以及底色不透明度四组独立、0/100、设置分区重渲染、按组存储、坏值独立回退、
+   存储不可用、恢复默认、第二根滑块随动说明、四组壁纸预览。宿主脚本覆盖 `/disable` 的
+   405、503、200 applied / restart-required、409 overridden / 只读条目、502 error。
    只证明逻辑没断，不证明好看。另有一条 `node scripts/check-contrast.mjs`：
    结构（不许有中性静态声明、10 条解耦别名 + 4 档共享可读底 + 4 条 alpha 回退必须在，
    alpha 变量不许声明进 token 块）+ 25 组前景/背景对比度（含纯白壁纸的亮底组），
@@ -218,8 +221,9 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
    刷新页面即可：`/remielle-dan/theme.css` 的路由是 `no-store`。改了 `client.js` /
    `host.js` / profile 才必须重启。
 3. **观感**：四处各看一眼——侧边栏文字、设置页、代码块、明暗外观切换。
-   设置页里把主题开关两个方向各点一次：关掉后整页应当是原生外观，不允许「有底色没壁纸」
-   或「有壁纸没底色」那种半脱；再点回来应当完整复原。
+   设置页里点「停用 Remielle Dan 插件」：DSH 若支持 HMR 应整条插件卸下（外观、分区、路由一起退场，
+   整页原生，不留半脱）；若回执是 restart-required 则界面明确提示重启。回到插件市场「已安装」把
+   dsh-remielle-dan 拨回，应完整恢复启用时的外观、壁纸与四档数值。两向各走一遍才算验收。
    消息区另看一眼：用户消息有气泡、AI 一轮读作一整片（行间不露亮缝）、
    对话板有 1px 青边与圆角 20，且**背景不模糊**（隔着板看壁纸是清晰的）、
    过程组是一整块半透明圆角底（2026-11-27 起），不是板套板。
@@ -227,7 +231,7 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
    右栏停靠 / 开始页 / 浮窗 / 全屏 / 折叠、设置 / 菜单 / 账号全屏、新会话与已有会话的输入区。
    每处都用当前亮色壁纸、默认壁纸和纯白底各对一次；看「字是否站得住」与「是否过暗」。
    底色不透明度另看四点：四行滑块分别拖到 0 / 100 / 中值，右侧百分比与界面同步；
-   右栏与聊天板、输入卡、设置与菜单各自由对应档变化；关主题再开、刷新后值还在；
+   右栏与聊天板、输入卡、设置与菜单各自由对应档变化；停用插件再回插件市场启用、刷新后值还在；
    「恢复默认」后四行回 86/78/90/94，存储键消失。用户气泡另看：拖动第二根滑块时
    板内气泡与回显随动、板外队列与过程组固定 62%、90% 起气泡实色靠描边区分。
    时间线设置页的主按钮在「主内容区」0% 时字仍清楚。
@@ -237,8 +241,8 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
 ## 不要做的事
 
 - 不要给 DSH 本体打补丁，也不要改 `app.asar` 里的东西。
-- 不要在 `host.js` 里做重活：它只该发文件，外加一件「把用户选的那张图落盘」。
-  不要在里面塞会话、缓存、定时任务这类东西。
+- 不要在 `host.js` 里做重活：它是薄桥，只发文件、把用户选的图落盘，并把停用请求转交 DSH
+  `pluginManager`。不要在里面塞会话、缓存、定时任务这类东西，也不要自己改 profile 文件模拟停用。
 - 不要往 `client.js` 里塞业务逻辑（它只该改外观）。
 - 不要用逐个节点的背景去拼一整轮气泡，结果一定是一摞卡片。
   （给过程组的**真容器**加一块底不算这一类，见「消息区的形状」。）
@@ -247,9 +251,9 @@ side 这一档同时经 `patches.css` 消息板规则派生气泡自身透明度
   一轮的形状由面板的底给出，不需要再画框。
 - 不要为了"看起来更整齐"去合并 `styles/theme.css` 与 `zzz-remielle-dan/` 下的源文件——
   两者的关系是"生成产物 / 源"，合并了就没法追溯改动来自哪。
-- 不要让「关闭主题」只摘一部分：四件同进同退，理由见 `ARCHITECTURE.md` 第十节。
-  也不要给开关加第二种「关法」（隐藏、`pointer-events: none`、把整页透明度调低）——
-  两种关法一定会走出两种外观，以后没人说得清用户看到的是哪一种。
+- 0.4.0 起只有一种关闭：宿主经 `pluginManager` 停用整个插件，卸载时四件同进同退，
+  理由见 `ARCHITECTURE.md` 第十节。不要把旧的浏览器本地软开关（只摘外观、插件仍运行）加回来，
+  也不要新增第二种「关法」（隐藏、`pointer-events: none`、把整页透明度调低或前端假装已停用）。
 - **不要重映射中性静态色阶**（`--dsw-static-neutral-*` / `--dsw-static-neutral-bluish-*`）。
   它表达绝对明暗（00 最亮 ↔ 1000 最暗）、两套外观下取值相同，而 DSH 的别名层直接引用它；
   改了它，一批主题没有显式覆盖的别名会跟着翻面。主题的颜色一律写别名层（`--dsw-alias-*`），
