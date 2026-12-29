@@ -4,14 +4,29 @@ Remielle Dan — 一个**自建的 DSH Web 主题插件**。
 
 不依赖皮肤中心，不用在设置里点"应用"：装进 profile，重启，DSH 就是这个样子。
 
-**当前状态**（0.4.0，2026-12-20）：0.4.0 把开关收成一种——**插件启用期间主题外观始终生效**；
+**当前状态**（0.4.1，2026-12-29）：0.4.1 修正对 DSH 0.4.0 的兼容声明——
+`engines.dsh` 改为 `^0.4.0-rc.1`（支持窗口 `>=0.4.0-rc.1 <0.5.0-0`，含 0.4.x 预发布），
+并由 `scripts/test-dsh-compat.mjs` 守住；旧声明 `>=0.2.2-rc.5 <0.3.0` 会被 DSH 0.4.0-rc.1
+的兼容性检查拒绝并跳过整个插件。外观与交互沿用 0.4.0。
+
+0.4.0 把开关收成一种——**插件启用期间主题外观始终生效**；
 设置页顶部只有一个「停用 Remielle Dan 插件」按钮，经 DSH 的 `pluginManager` 停用整个插件，
 与插件市场的开关读写同一份宿主状态。旧的浏览器本地外观软开关与 `remielle-dan:enabled` 已退役。
-外观沿用 0.3.5：`--dsw-alias-bg-base` 是 86% 的深蓝灰可读底，壁纸由外壳、聊天留白与欢迎页留白
+外观沿用一并纳入 0.4.0 的 0.3.5 工作树改动：`--dsw-alias-bg-base` 是 86% 的深蓝灰可读底，壁纸由外壳、聊天留白与欢迎页留白
 显式展示；右栏 / 聊天板 78%、输入卡 90%、设置与菜单等浮层 94%。设置页「底色不透明度」
 四行滑块 0–100%、步进 1%，默认 86 / 78 / 90 / 94%，按组持久化，可一键恢复默认；
 插件停用或卸载时四档覆盖随外观一起摘掉，重新启用后按已保存值复原。板内用户气泡跟随
 「右栏与聊天消息板」滑块派生（默认 78% 对应气泡自身 62%、叠加 91.64%）。
+
+**发布状态**（2026-12-29 核对）：
+
+- **GitHub Release 通道**：`v0.4.1` Release 附预构建包 `dsh-remielle-dan-0.4.1.tgz`，
+  兼容 DSH `^0.4.0-rc.1`；摘要与校验值见 `RELEASING.md`。
+- **插件市场目录**：`awesome-dsh-plugin` 的 `KhalilYamber__dsh-ZZZagent-skins.yml`
+  条目 `tarball` 指向 `v0.4.1` 的预构建包，待维护者合并 PR 并重建索引后生效。
+- **npm 通道尚未启用**：`dsh-remielle-dan` 没有首次发布到 npm，公开目录里的 `npm` 与
+  `version` 字段为空；安装本插件请走插件市场或下面的 GitHub 地址。npm 首次发布与
+  Trusted Publisher 登记步骤见 `RELEASING.md`。
 
 - **主题底座与背景图**：深蓝玻璃、壁纸铺到窗口最底、侧栏透出画。
   **壁纸显示由外壳承担**：窗口外壳、聊天页外围、欢迎页留白显式透明；
@@ -95,6 +110,7 @@ zzz-remielle-dan/     源文件与素材（不是可安装的皮肤，别往皮�
 
 LICENSE               BSD-3-Clause（含上游版权行与本项目衍生版权行）
 NOTICE                来源与授权溯源，含受限素材的处置约定
+RELEASING.md          发布与上架：GitHub Release 预构建包通道、npm 首次发布与 Trusted Publisher
 AGENTS.md             工作规则：目录职责、改动边界、验证方式
 ARCHITECTURE.md       插件结构、加载链路、token 为什么写两遍
 CHANGELOG.md          变更记录
@@ -106,8 +122,15 @@ SNAPSHOT-一轮一纸-20261123.md  一次失败实验的定位全过程与结论
 
 ## 怎么装
 
+### 从插件市场（GitHub Release 包）
+
+在 DSH 插件市场打开本条目安装。目录名是 `KhalilYamber/dsh-ZZZagent-skins`，分类 `theme`；
+市场读到的是 v0.4.1 Release 上的预构建 tgz，不依赖 npm。
+
+### 从 GitHub tag
+
 ```sh
-dsh plugin --profile <profile> add github:KhalilYamber/dsh-ZZZagent-skins#v0.4.0
+dsh plugin --profile <profile> add github:KhalilYamber/dsh-ZZZagent-skins#v0.4.1
 ```
 
 `<profile>` 填你现在用的那个，就是 `~/.dsh/profiles/` 下的目录名。
@@ -191,7 +214,8 @@ dsh plugin --profile <profile> add github:KhalilYamber/dsh-ZZZagent-skins#v0.4.0
   该机制已在 0.4.0 退役。
   0.4.0 的单一停用机制跑过两边冒烟（宿主 40 项、浏览器假 DOM 82 项，全过）：设置页按钮、
   宿主路由对 `pluginManager` 的调用与各回执、失败不偷偷卸外观、宿主卸载时四件与 `settings.css`
-  一并清理、重新启用后保存值恢复。**真机上从设置页停用再回插件市场开启的两向操作尚待确认**。
+  一并清理、重新启用后保存值恢复。**2026-12-20 作者在重启后的真机上亲手完成
+  「设置页停用 → 回插件市场重开」两向验收并确认成功**。
   0.3.5 的亮底组只做了静态对比度与生成链路验证（纯白最坏情况），
   「底色不透明度」在假 DOM 里验过四组独立、0/100、重开、恢复默认与开关清理；
   用户气泡跟随消息板在真实 Chromium 里用生成样式核过五档表、板内回显、

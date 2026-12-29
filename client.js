@@ -81,7 +81,7 @@ window.__ModuleLoader__.load({
     const SURFACE_BY_STORE_KEY = new Map(SURFACE_GROUPS.map((group) => [group.storeKey, group]));
     const SURFACE_BY_KEY = new Map(SURFACE_GROUPS.map((group) => [group.key, group]));
     // 改动这个标记，就能在 .client-report.log 里认出「页面跑的是哪一版」。
-    const BUILD_TAG = '0.4.0';
+    const BUILD_TAG = '0.4.1';
 
     // 背景层：遮罩在上、图在下（CSS 多重背景，写在前的在上层）。
     //
