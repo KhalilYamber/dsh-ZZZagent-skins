@@ -8,7 +8,7 @@
 ## 当前状态（2026-12-29 核对）
 
 - GitHub Release [`v0.4.1`](https://github.com/KhalilYamber/dsh-ZZZagent-skins/releases/tag/v0.4.1) 已发布，附件 `dsh-remielle-dan-0.4.1.tgz`，854,712 字节，SHA-256 `AB3CC36DE7BF28A7EC796AD8660998FDF68E3CC71CAD82B9742A73C0CA04DF0B`。该包修正 `engines.dsh` 为 `^0.4.0-rc.1`，兼容 DSH 0.4.x。
-- `awesome-dsh-plugin` 的 `KhalilYamber__dsh-ZZZagent-skins.yml` 条目 `tarball` 已更新指向 v0.4.1 的预构建包并提交更新 PR；待维护者合并并重建索引后，插件市场才会切到 0.4.1。
+- `awesome-dsh-plugin` 的 `KhalilYamber__dsh-ZZZagent-skins.yml` 条目 `tarball` 已更新指向 v0.4.1 的预构建包，更新 PR [#27872](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27872) 已提交；待维护者合并并重建索引后，插件市场才会切到 0.4.1。
 - 历史：GitHub Release `v0.4.0`（2026-12-20，854,069 字节，SHA-256 `DF2E0B68AAB7944E2D9389574139132EDF1A94F9E15F6537E6E0BD4BDDFBBEC7`）的包内 `engines.dsh` 仍为旧声明 `>=0.2.2-rc.5 <0.3.0`，会被 DSH 0.4.x 拒绝；0.4.1 是包含兼容修复的新版本。此前条目更新 PR [#24878](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/24878) 于 2026-12-20 合并。
 - npm 上还没有 `dsh-remielle-dan`：公开目录的 `npm` / `version` 字段为空。打 tag 触发的 `Release to npm` 在最后一步会因 E404 失败，直到完成下面的首次手动发布与 Trusted Publisher 登记。
 
@@ -30,7 +30,7 @@
    ```
 
    只改自己的条目，不要手改生成的 README。向 `awesome-dsh-plugin/awesome-dsh-plugin` 提 PR；等维护者合并、目录夜间构建重建后，插件市场的条目才会切到新包。更新依赖预构建 tgz 的条目时不要用 `latest/download/带版本号的文件名`（下次发版会 404），要钉 tag。
-4. 0.4.0 的实际记录：PR #24878 于 2026-12-20 合并，2026-12-21 的目录构建已把 `tarball` 切到 v0.4.0；目录里 `npm` / `version` 仍为空是 GitHub-only 条目的正常状态，安装地址以 `tarball` 为准。0.4.1 的实际记录：Release 与预构建包已发布，`tarball` 条目更新 PR 已提交。
+4. 0.4.0 的实际记录：PR #24878 于 2026-12-20 合并，2026-12-21 的目录构建已把 `tarball` 切到 v0.4.0；目录里 `npm` / `version` 仍为空是 GitHub-only 条目的正常状态，安装地址以 `tarball` 为准。0.4.1 的实际记录（2026-12-29）：Release 与预构建包已发布，`tarball` 条目更新 PR #27872 已提交。
 
 **这个通道不需要 npm 登录，也不会产 npm 的 `dsh-remielle-dan@0.4.1` 包。** 别人在 npm 上查不到它，安装应走插件市场或 GitHub tag。
 
@@ -66,7 +66,7 @@ npm publish --access public
 
 #### 3. 验证
 
-升一个版本（见下），打 tag 推上去，看 Actions 里 `Release to npm` 是否成功。当前失败的 run 是 `50598275881`（2026-12-20，v0.4.0）；完成上面两步后可重跑。
+升一个版本（见下），打 tag 推上去，看 Actions 里 `Release to npm` 是否成功。当前失败的 run 是 `50598275881`（2026-12-20，v0.4.0）与 `52479246744`（2026-12-29，v0.4.1）；均在最后一步 `npm publish` 因首包 E404 失败，完成上面两步后可重跑。
 
 ### 之后每次发版
 

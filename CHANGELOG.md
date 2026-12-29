@@ -19,6 +19,13 @@
 - 文档同步：README 发布状态与当前状态、RELEASING 发布记录、ARCHITECTURE 的真机两向验收
   记录更新为 2026-12-20 已确认。
 
+### 分发
+
+- GitHub Release `v0.4.1` 已发布并附预构建包 `dsh-remielle-dan-0.4.1.tgz`
+  （854,712 字节，SHA-256 `AB3CC36DE7BF28A7EC796AD8660998FDF68E3CC71CAD82B9742A73C0CA04DF0B`）。
+- `awesome-dsh-plugin` 条目更新 PR #27872 已提交，`tarball` 指向 v0.4.1；合并并重建索引后
+  插件市场才会切到 0.4.1。npm 首包仍未发布，tag 触发的 `Release to npm` 在最后一步因 E404 失败。
+
 ## [0.4.0] — 2026-12-20
 
 ### 单一关闭：停用整个插件

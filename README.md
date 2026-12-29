@@ -23,7 +23,9 @@ Remielle Dan — 一个**自建的 DSH Web 主题插件**。
 - **GitHub Release 通道**：`v0.4.1` Release 附预构建包 `dsh-remielle-dan-0.4.1.tgz`，
   兼容 DSH `^0.4.0-rc.1`；摘要与校验值见 `RELEASING.md`。
 - **插件市场目录**：`awesome-dsh-plugin` 的 `KhalilYamber__dsh-ZZZagent-skins.yml`
-  条目 `tarball` 指向 `v0.4.1` 的预构建包，待维护者合并 PR 并重建索引后生效。
+  条目 `tarball` 指向 `v0.4.1` 的预构建包；更新 PR
+  [#27872](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/27872)
+  已提交，待维护者合并并重建索引后生效。
 - **npm 通道尚未启用**：`dsh-remielle-dan` 没有首次发布到 npm，公开目录里的 `npm` 与
   `version` 字段为空；安装本插件请走插件市场或下面的 GitHub 地址。npm 首次发布与
   Trusted Publisher 登记步骤见 `RELEASING.md`。
